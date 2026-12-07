@@ -15,6 +15,11 @@ const guardrails = 'Work only on the explicit task and within the approved works
 const filename = (s) => typeof s === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}$/.test(s) && !s.endsWith('.') && !/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(s);
 function invalid(message, status=400) { return Object.assign(new Error(message), { status }); }
 function clean(s, n) { if(typeof s!=='string'||s.length>n) throw invalid('متن یا طول ورودی معتبر نیست.'); return s.trim(); }
+const CODEX_MODEL=/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/;
+function codexModel(value=''){
+  if(typeof value==='string'&&(value===''||CODEX_MODEL.test(value)))return value;
+  throw invalid('شناسهٔ مدل Codex معتبر نیست.');
+}
 function command(env=process.env) {
   const preferred=env.AGENT_DESK_CODEX_BIN;
   const candidates=preferred?[preferred]:[...(env.PATH??env.Path??'').split(path.delimiter).filter(Boolean).map(d=>path.join(d,process.platform==='win32'?'codex.exe':'codex')), ...(process.platform==='win32'&&env.APPDATA?[path.join(env.APPDATA,'npm','codex.cmd')]:[])];
@@ -39,7 +44,7 @@ function childEnv(env=process.env) {
   const allowed=new Set('path pathext home userprofile username systemroot windir comspec localappdata appdata programdata programfiles programfiles(x86) temp tmp tmpdir lang lc_all shell codex_home xdg_config_home xdg_data_home xdg_runtime_dir ssl_cert_file ssl_cert_dir'.split(' '));
   return Object.fromEntries(Object.entries(env).filter(([k])=>allowed.has(k.toLowerCase())));
 }
-const invoke = (bin,args,options) => new Promise(resolve=>execFile(bin,args,options,(error,stdout,stderr)=>resolve({error,out:String(stdout)+'\n'+String(stderr)})));
+const invoke = (bin,args,options) => new Promise(resolve=>execFile(bin,args,options,(error,stdout,stderr)=>resolve({error,stdout:String(stdout),out:String(stdout)+'\n'+String(stderr)})));
 function powershellExe(env) {
   return path.join(env.SystemRoot??env.SYSTEMROOT??'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
 }
@@ -113,12 +118,13 @@ function windowsSandboxArgs(platform) {
 export function sandboxCliArgs(mode,dir,check,platform=process.platform,onlyDirectory='') {
   return [...windowsSandboxArgs(platform),'sandbox','-C',dir,...permissions(mode,onlyDirectory),'--include-managed-config','-P','agent-desk','--',...check];
 }
-export function codexArgs(mode, dir, platform=process.platform, onlyDirectory='') {
+export function codexArgs(mode, dir, platform=process.platform, onlyDirectory='', model='') {
+  model=codexModel(model);
   return [...windowsSandboxArgs(platform),'exec' ,'--json','--ephemeral','--ignore-user-config','--ignore-rules','--skip-git-repo-check',
     '-c','approval_policy="never"','-c','web_search="disabled"','-c','project_doc_max_bytes=0',
     '-c','default_permissions="agent-desk"',...permissions(mode,onlyDirectory),
     ...(onlyDirectory?['-c','projects={'+JSON.stringify(onlyDirectory)+'={trust_level="untrusted"}}']:[]),
-    '-c','shell_environment_policy.inherit="none"',...(dir?['-C',dir]:[]),'-'];
+    '-c','shell_environment_policy.inherit="none"',...(model?['--model',model]:[]),...(dir?['-C',dir]:[]),'-'];
 }
 const probeLabels={
   INSIDE_READ:'فایل آزمایشی داخل پوشه خوانده نشد.',
@@ -195,6 +201,22 @@ async function codexStatus(env) {
   if(login.error||!/logged in using chatgpt/i.test(login.out))return {ready:false,detail:'برای استفاده از حساب فعلی، در CLI با codex login وارد ChatGPT شو.'};
   return {ready:true,detail:'ورود ChatGPT در Codex CLI شناسایی شد. اجرای موفق به دسترسی حساب و پشتیبانی محیط بستگی دارد.'};
 }
+async function codexCatalog(env,cwd){
+  try{
+    const c=command(env);
+    const r=await invoke(c.bin,[...c.prefix,'debug','models','--bundled'],{cwd,env:childEnv(env),timeout:5000,maxBuffer:4*1024*1024,windowsHide:true});
+    if(r.error)return null;
+    const entries=JSON.parse(r.stdout).models;
+    if(!Array.isArray(entries))return null;
+    const unique=new Map();
+    for(const entry of entries){
+      if(entry?.visibility!=='list'||typeof entry.slug!=='string'||!CODEX_MODEL.test(entry.slug)||unique.has(entry.slug))continue;
+      unique.set(entry.slug,{id:entry.slug,label:typeof entry.display_name==='string'&&entry.display_name.trim()?entry.display_name.slice(0,100):entry.slug});
+      if(unique.size>=100)break;
+    }
+    return [...unique.values()];
+  }catch{return null;}
+}
 async function models(signal) {
   const r=await fetch(OLLAMA+'/api/tags',{signal,redirect:'error'});
   if(!r.ok) throw Error('Ollama پاسخ معتبر نداد.');
@@ -216,7 +238,13 @@ export function createDesk({ dataDir=DEFAULT_DATA, env=process.env, html, css, j
   if(fs.lstatSync(work).isSymbolicLink()||fs.existsSync(db)&&fs.lstatSync(db).isSymbolicLink())throw Error('Unsafe storage location.');
   const state=fs.existsSync(db)?JSON.parse(fs.readFileSync(db,'utf8')):{agents:[],runs:[]};
   const token=randomBytes(32).toString('hex');
-  let active=null, folderPickerBusy=false;
+  let active=null, folderPickerBusy=false, catalogPending=null;
+  const effectiveCodexModel=a=>a.provider==='codex'?(a.model||state.codexDefaultModel):'';
+  state.codexDefaultModel??='';
+  function getCodexCatalog(){
+    if(!catalogPending)catalogPending=codexCatalog(env,base).finally(()=>{catalogPending=null;});
+    return catalogPending;
+  }
   const capabilities={nativeFolderPicker:typeof folderPicker==='function'};
   function save() {
     const temp=path.join(base,'state-'+randomUUID()+'.tmp');
@@ -248,7 +276,7 @@ export function createDesk({ dataDir=DEFAULT_DATA, env=process.env, html, css, j
       await confirmScopedRead(c,env,dir,base,ctx.abort.signal);
     }else await confirmSandbox(c,env,dir,base,a.mode,ctx.abort.signal,a.folderPath);
     if(ctx.abort.signal.aborted)throw Error('متوقف شد.');
-    const child=spawn(c.bin,[...c.prefix,...codexArgs(a.mode,dir,process.platform,a.folderPath)],{cwd:dir,env:childEnv(env),stdio:['pipe','pipe','pipe'],windowsHide:true});
+    const child=spawn(c.bin,[...c.prefix,...codexArgs(a.mode,dir,process.platform,a.folderPath,job.model)],{cwd:dir,env:childEnv(env),stdio:['pipe','pipe','pipe'],windowsHide:true});
     ctx.child=child;
     child.stdin.on('error',()=>{});
     let buf='', error='', stderr='', completed=false;
@@ -291,7 +319,7 @@ export function createDesk({ dataDir=DEFAULT_DATA, env=process.env, html, css, j
   function approve(a, task) {
     if(active)throw invalid('یک تسک در حال اجراست.',409);
     const turns=recentTurns(state.runs,a);
-    const j={id:randomUUID(),agentId:a.id,agentName:a.name,provider:a.provider,mode:a.mode,scopeVersion:a.scopeVersion,folderPath:a.folderPath,task,status:'running',createdAt:new Date().toISOString(),output:'',logs:[]};
+    const j={id:randomUUID(),agentId:a.id,agentName:a.name,provider:a.provider,mode:a.mode,scopeVersion:a.scopeVersion,folderPath:a.folderPath,model:a.provider==='codex'?effectiveCodexModel(a):a.model,task,status:'running',createdAt:new Date().toISOString(),output:'',logs:[]};
     state.runs.unshift(j);state.runs=state.runs.slice(0,240);save();
     const ctx={id:j.id,abort:new AbortController(),child:null,stopping:false};active=ctx;
     const stop=()=>{ctx.stopping=true;ctx.abort.abort();ctx.child?.kill();};
@@ -317,8 +345,8 @@ export function createDesk({ dataDir=DEFAULT_DATA, env=process.env, html, css, j
     if((provider==='codex'&&!PERMS.has(mode))||(provider==='ollama'&&(mode!=='none'||!model))||!['codex','ollama'].includes(provider))throw invalid('ارائه‌دهنده، مدل یا سطح دسترسی معتبر نیست.');
     const folderPath=provider==='codex'?pickFolder(q.folderPath??'',{base,env}):'';
     if(provider==='ollama'&&q.folderPath)throw invalid('Ollama در این نسخه دسترسی پوشه ندارد.');
-    const picked=provider==='ollama'?model:'';
-    const same=old?.provider===provider&&old?.mode===mode&&old?.folderPath===folderPath&&old?.model===picked;
+    const picked=provider==='ollama'?model:codexModel(model);
+    const same=old?.provider===provider&&old?.mode===mode&&old?.folderPath===folderPath&&(provider==='codex'||old?.model===picked);
     return {id:old?.id??randomUUID(),name,instructions,provider,mode,model:picked,folderPath,scopeVersion:same?old.scopeVersion:randomUUID()};
   }
   let server;
@@ -338,6 +366,16 @@ export function createDesk({ dataDir=DEFAULT_DATA, env=process.env, html, css, j
       }
       if(req.headers['x-desk-token']!==token||(req.method!=='GET'&&req.headers.origin!==origin))return send(403,{error:'نشست نامعتبر؛ صفحه را تازه کن.'});
       if(req.method==='GET'&&p==='/api/state')return send(200,{...state,capabilities});
+      if(req.method==='GET'&&p==='/api/codex/models'){
+        const catalog=await getCodexCatalog();
+        return send(200,{available:catalog!==null,models:catalog??[]});
+      }
+      if(req.method==='PUT'&&p==='/api/settings/codex'){
+        const q=await data(req);
+        if(typeof q.model!=='string')throw invalid('مدل پیش‌فرض را مشخص کن.');
+        state.codexDefaultModel=codexModel(q.model);
+        save();return send(200,{codexDefaultModel:state.codexDefaultModel});
+      }
       if(req.method==='POST'&&p==='/api/folder-picker'){
         if(!capabilities.nativeFolderPicker)throw invalid('انتخاب‌گر ویندوز در این محیط در دسترس نیست؛ مسیر را وارد کن.',501);
         await data(req);
@@ -409,6 +447,7 @@ export function createDesk({ dataDir=DEFAULT_DATA, env=process.env, html, css, j
         const q=await data(req), a=agentFor(q.agentId), task=clean(q.task,12000);
         if(!task||q.approved!==true||q.mode!==a.mode||q.provider!==a.provider||q.scopeVersion!==a.scopeVersion)throw invalid('تسک و تأیید دسترسی فعلی لازم‌اند. اگر دسترسی تغییر کرده، صفحه را تازه کن.',409);
         if(a.folderPath)workspace(a);
+        if(a.provider==='codex'&&(q.codexModel??'')!==effectiveCodexModel(a))throw invalid('مدل اجرا تغییر کرده؛ تنظیمات را دوباره بررسی و تأیید کن.',409);
         return send(202,approve({...a},task));
       }
       if(req.method==='DELETE'&&m?.[1]==='runs'&&!m[3]){
