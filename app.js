@@ -13,6 +13,7 @@ async function api(url,method='GET',body) {
 function say(t){$('notice').textContent=t;$('notice').hidden=!t;}
 const active=()=>state.agents.find(a=>a.id===current);
 const assignedFolder=a=>a?.folderPath??'';
+const effectiveCodexModel=a=>a?.provider==='codex'?(a.model||state.codexDefaultModel||''):'';
 const managed=a=>a?.provider==='codex'&&!assignedFolder(a);
 const providerName=a=>a.provider==='codex'?'Codex':'Ollama';
 const busyRun=()=>state.runs.find(j=>j.status==='running');
@@ -41,11 +42,13 @@ function approval(a) {
   p.textContent='ارسال با دسترسی «'+labels[a.mode]+'» ';
   if(path){const b=el('bdi',path);b.dir='ltr';p.append('فقط در ',b);}
   else p.append('فقط در فضای کار اختصاصی این ایجنت');
-  p.append(' را تأیید می‌کنم. محتوای لازم برای پاسخ ممکن است به OpenAI ارسال شود.');
+  p.append(' را تأیید می‌کنم.');
+  if(effectiveCodexModel(a)){const model=el('bdi',effectiveCodexModel(a));model.dir='ltr';p.append(' مدل: ',model,'.');}
+  p.append(' محتوای لازم برای پاسخ ممکن است به OpenAI ارسال شود.');
 }
 function layout(){
   if(!active()&&state.agents.length){current=state.agents[0].id;$('task').value=drafts.get(current)??'';}
-  const a=active(), next=JSON.stringify([current,state.agents]);
+  const a=active(), next=JSON.stringify([current,state.agents,state.codexDefaultModel]);
   if(uiKey!==next){
     uiKey=next;$('count').textContent=digits.format(state.agents.length);
     $('agents').replaceChildren(...(state.agents.length?state.agents.map(item=>{
@@ -57,7 +60,7 @@ function layout(){
     $('workTitle').textContent=a?'گفت‌وگو با '+a.name:'گفت‌وگو';
     $('workDesc').textContent=a?(a.provider==='codex'?'این گفت‌وگو از طریق Codex اجرا می‌شود.':'پیام‌ها به مدل محلی Ollama فرستاده می‌شوند.'):'اول یک ایجنت بساز تا گفت‌وگو را شروع کنی.';
     if(a){
-      $('providerTag').textContent=a.provider==='codex'?'Codex':a.model;$('providerTag').dir='ltr';
+      $('providerTag').textContent=a.provider==='codex'?(effectiveCodexModel(a)||'Codex'):a.model;$('providerTag').dir='ltr';
       $('scopeTag').textContent=labels[a.mode];$('filesSection').hidden=!managed(a);
       $('scopeDetail').hidden=!assignedFolder(a);$('activeFolder').textContent=assignedFolder(a);
       $('externalNote').hidden=!assignedFolder(a);$('approve').checked=false;
@@ -95,7 +98,9 @@ function displayRuns(switched){
       const answer=el('div',undefined,'bubble answer'), meta=el('div',undefined,'meta'), badge=el('span',states[j.status],'status');
       const deleteAnswer=el('button','حذف پاسخ','link danger-link delete-bubble');deleteAnswer.type='button';deleteAnswer.dataset.deletePart='answer';
       deleteAnswer.addEventListener('click',()=>openDelete('answer',j.id,deleteAnswer));
-      meta.append(el('small',j.agentName),badge,deleteAnswer);
+      meta.append(el('small',j.agentName),badge);
+      if(j.model){const m=el('small',j.model);m.dir='ltr';meta.append(m);}
+      meta.append(deleteAnswer);
       const out=el('pre',undefined,'result');out.dir='auto';
       const err=el('p',undefined,'alert');err.dataset.error='';err.dir='auto';
       const stop=el('button','توقف اجرا','secondary stop-turn');stop.type='button';stop.addEventListener('click',()=>void stopRun(j,stop));
@@ -121,6 +126,47 @@ async function refresh(){
   refreshPromise=(async()=>{try{state=await api('/api/state');layout();}catch(e){say(e.message);}})();
   try{await refreshPromise;}finally{refreshPromise=null;}
 }
+let codexChoices=[], codexCatalogStatus='idle', codexLoading=null;
+function modelOptions(id,hint,value=''){
+  const select=$(id), isAgent=id==='agentCodexModel';
+  const fallback=isAgent&&state.codexDefaultModel?'پیش‌فرض Agent Desk ('+state.codexDefaultModel+')':isAgent?'پیش‌فرض Agent Desk':'پیش‌فرض Codex CLI';
+  const first=new Option(fallback,'');first.dir='rtl';
+  const options=codexChoices.map(m=>new Option(m.label,m.id));
+  if(value&&!codexChoices.some(m=>m.id===value))options.push(new Option(value,value));
+  select.replaceChildren(first,...options);select.value=value;
+  $(hint).textContent=codexCatalogStatus==='loading'?'در حال خواندن فهرست مدل‌ها از Codex CLI…':
+    codexCatalogStatus==='ready'?'فهرست از Codex CLI نصب‌شده می‌آید؛ دسترسی حساب به هر مدل هنگام اجرا مشخص می‌شود.':
+    codexCatalogStatus==='idle'?'':'فهرست خوانده نشد. Codex CLI را به‌روز کن و دوباره این پنجره را باز کن. گزینهٔ پیش‌فرض همچنان قابل استفاده است.';
+}
+function refreshCodexSelectors(){
+  for(const [id,hint] of [['agentCodexModel','agentModelHint'],['defaultCodexModel','defaultModelHint']])modelOptions(id,hint,$(id).value);
+}
+async function loadCodexChoices(){
+  if(codexLoading)return codexLoading;
+  codexCatalogStatus='loading';refreshCodexSelectors();
+  codexLoading=(async()=>{
+    try{
+      const data=await api('/api/codex/models');
+      codexChoices=data.models;codexCatalogStatus=data.available&&codexChoices.length?'ready':'unavailable';
+    }catch{codexChoices=[];codexCatalogStatus='unavailable';}
+    finally{refreshCodexSelectors();}
+  })();
+  try{await codexLoading;}finally{codexLoading=null;}
+}
+$('codexSettings').addEventListener('click',()=>{
+  modelOptions('defaultCodexModel','defaultModelHint',state.codexDefaultModel||'');
+  $('codexFormError').hidden=true;$('codexDialog').showModal();void loadCodexChoices();
+});
+$('codexClose').addEventListener('click',()=>$('codexDialog').close());
+$('codexForm').addEventListener('submit',async e=>{
+  e.preventDefault();const button=e.submitter;button.disabled=true;$('codexFormError').hidden=true;
+  try{
+    await api('/api/settings/codex','PUT',{model:$('defaultCodexModel').value});
+    if(refreshPromise)await refreshPromise;
+    await refresh();$('codexDialog').close();say('مدل پیش‌فرض Codex ذخیره شد.');
+  }catch(e){$('codexFormError').textContent=e.message;$('codexFormError').hidden=false;}
+  finally{button.disabled=false;}
+});
 function fields(){
   const c=$('provider').value==='codex', ext=c&&$('scopeKind').value==='external';
   $('codexFields').hidden=!c;$('ollamaFields').hidden=c;$('model').required=!c;
@@ -135,10 +181,12 @@ function openEditor(a){
   $('agentName').value=a?.name??'';$('provider').value=a?.provider??'codex';$('mode').value=a?.mode==='write'?'write':'read';
   $('scopeKind').value=assignedFolder(a)?'external':'managed';$('folderPath').value=assignedFolder(a);
   $('pickerStatus').hidden=true;$('pickerStatus').textContent='';
-  $('model').value=a?.model??'';$('instructions').value=a?.instructions??'';$('formError').hidden=true;fields();$('agentDialog').showModal();$('agentName').focus();
+  $('model').value=a?.provider==='ollama'?a.model:'';
+  modelOptions('agentCodexModel','agentModelHint',a?.provider==='codex'?a.model:'');
+  if($('provider').value==='codex')void loadCodexChoices();$('instructions').value=a?.instructions??'';$('formError').hidden=true;fields();$('agentDialog').showModal();$('agentName').focus();
 }
 $('new').addEventListener('click',()=>openEditor());$('edit').addEventListener('click',()=>openEditor(active()));$('cancel').addEventListener('click',()=>$('agentDialog').close());
-$('provider').addEventListener('change',fields);$('scopeKind').addEventListener('change',fields);$('mode').addEventListener('change',fields);
+$('provider').addEventListener('change',()=>{fields();if($('provider').value==='codex')void loadCodexChoices();});$('scopeKind').addEventListener('change',fields);$('mode').addEventListener('change',fields);
 $('pickFolder').addEventListener('click',async()=>{
   if(choosingNativeFolder||!state.capabilities?.nativeFolderPicker||$('scopeKind').value!=='external'||$('provider').value!=='codex')return;
   choosingNativeFolder=true;
@@ -209,7 +257,7 @@ $('agentform').addEventListener('submit',async e=>{
   const folderPath=choosingFolder?$('folderPath').value.trim():'';
   try{
     if(choosingFolder&&!folderPath)throw Error('مسیر کامل پوشه را وارد کن.');
-    const a=await api(editing?'/api/agents/'+editing:'/api/agents',editing?'PUT':'POST',{name:$('agentName').value,provider:p,mode:p==='codex'?$('mode').value:'none',model:$('model').value,instructions:$('instructions').value,folderPath});
+    const a=await api(editing?'/api/agents/'+editing:'/api/agents',editing?'PUT':'POST',{name:$('agentName').value,provider:p,mode:p==='codex'?$('mode').value:'none',model:p==='codex'?$('agentCodexModel').value:$('model').value,instructions:$('instructions').value,folderPath});
     if(current!==a.id){if(current)drafts.set(current,$('task').value);current=a.id;$('task').value=drafts.get(current)??'';}
     // A prior poll must not replace the newly saved agent with its old scope.
     if(refreshPromise)await refreshPromise;
@@ -223,7 +271,7 @@ $('runform').addEventListener('submit',async e=>{
   e.preventDefault();const a=active(), task=$('task').value;if(!a||sending||busyRun())return;
   sending=true;$('run').disabled=true;
   try{
-    await api('/api/runs','POST',{agentId:a.id,task,mode:a.mode,provider:a.provider,scopeVersion:a.scopeVersion,approved:$('approve').checked});
+    await api('/api/runs','POST',{agentId:a.id,task,mode:a.mode,provider:a.provider,scopeVersion:a.scopeVersion,codexModel:effectiveCodexModel(a),approved:$('approve').checked});
     if(drafts.get(a.id)===task)drafts.delete(a.id);
     if(current===a.id&&$('task').value===task){$('task').value='';$('approve').checked=false;}
     say('');
@@ -264,4 +312,4 @@ $('probe').addEventListener('click',async()=>{if(probing)return;probing=true;$('
   try{const r=await api('/api/providers');$('codexStatus').textContent=r.codex.ready?'ورود شناسایی شد':'در دسترس نیست';$('codexStatus').className=r.codex.ready?'ok':'';$('ollamaStatus').textContent=r.ollama.ready?digits.format(r.ollama.models.length)+' مدل':'در دسترس نیست';$('ollamaStatus').className=r.ollama.ready?'ok':'';$('models').replaceChildren(...r.ollama.models.map(s=>{const o=el('option');o.value=s;return o;}));say(r.codex.detail);}
   catch(e){say(e.message);}finally{probing=false;$('probe').disabled=false;}
 });
-void refresh();setInterval(()=>{if(!document.hidden&&!$('agentDialog').open)void refresh();},1200);
+void refresh();setInterval(()=>{if(!document.hidden&&!$('agentDialog').open&&!$('codexDialog').open)void refresh();},1200);

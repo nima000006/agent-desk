@@ -10,7 +10,7 @@
 <div class="layout">
 <aside class="card side" aria-label="ایجنت‌ها و اتصال‌ها">
 <div class="cardhead"><h2>ایجنت‌های من</h2><span id="count" class="tag">۰</span></div><nav id="agents" aria-label="انتخاب ایجنت"></nav>
-<section class="providers"><div class="cardhead"><h2>اتصال‌ها</h2><button class="link" type="button" id="probe">بررسی اتصال</button></div><div class="prow"><b dir="ltr">Codex</b><span id="codexStatus">بررسی نشده</span></div><div class="prow"><b dir="ltr">Ollama</b><span id="ollamaStatus">بررسی نشده</span></div><details><summary>راهنمای اتصال</summary><p>در ترمینال همین دستگاه، با <code dir="ltr">codex login</code> وارد حساب فعلی ChatGPT شو. Agent Desk رمز یا توکن نمی‌خواهد.</p><p>برای مدل محلی، Ollama را اجرا کن و یک مدل محلی نصب کن. در این حالت ایجنت به فایل‌ها دسترسی ندارد.</p></details></section>
+<section class="providers"><div class="cardhead"><h2>اتصال‌ها</h2><button class="link" type="button" id="probe">بررسی اتصال</button></div><div class="prow"><b dir="ltr">Codex</b><span id="codexStatus">بررسی نشده</span></div><div class="prow"><b dir="ltr">Ollama</b><span id="ollamaStatus">بررسی نشده</span></div><details><summary>راهنمای اتصال</summary><p>در ترمینال همین دستگاه، با <code dir="ltr">codex login</code> وارد حساب فعلی ChatGPT شو. Agent Desk رمز یا توکن نمی‌خواهد.</p><p>برای مدل محلی، Ollama را اجرا کن و یک مدل محلی نصب کن. در این حالت ایجنت به فایل‌ها دسترسی ندارد.</p></details><button class="secondary" type="button" id="codexSettings">مدل پیش‌فرض Codex</button></section>
 </aside>
 <div class="maincol">
 <section class="card work">
@@ -35,12 +35,20 @@
 </div>
 </div>
 </main>
+<dialog id="codexDialog" aria-labelledby="codexDialogTitle"><form id="codexForm">
+<div class="cardhead"><h2 id="codexDialogTitle">مدل پیش‌فرض Codex</h2><button class="link" id="codexClose" type="button">بستن</button></div>
+<label for="defaultCodexModel">مدل برای ایجنت‌های بدون انتخاب اختصاصی</label>
+<select id="defaultCodexModel" dir="ltr" aria-describedby="defaultModelHint"></select><p class="subtle" id="defaultModelHint" role="status"></p>
+<p class="alert" id="codexFormError" role="alert" hidden></p>
+<div class="cardfoot"><button class="primary" type="submit">ذخیرهٔ مدل پیش‌فرض</button></div>
+</form></dialog>
 <dialog id="agentDialog" aria-labelledby="dialogTitle"><form id="agentform">
 <div class="cardhead"><h2 id="dialogTitle">ایجنت جدید</h2><button type="button" class="link" id="cancel">بستن</button></div>
 <p id="formError" role="alert" hidden></p>
 <label for="agentName">نام ایجنت</label><input id="agentName" maxlength="60" placeholder="مثلاً بازبین مستندات" required>
 <label for="provider">مدل اجرا</label><select id="provider"><option value="codex">Codex · حساب ChatGPT روی دستگاه</option><option value="ollama">Ollama · مدل محلی</option></select>
-<div id="codexFields"><label for="mode">دسترسی فضای کار</label><select id="mode"><option value="read">فقط خواندن</option><option value="write">خواندن و نوشتن</option></select><p class="subtle">شبکهٔ ابزارها و ارتقای دسترسی خاموش‌اند.</p>
+<div id="codexFields"><label for="agentCodexModel">مدل Codex این ایجنت</label>
+<select id="agentCodexModel" dir="ltr" aria-describedby="agentModelHint"></select><p class="subtle" id="agentModelHint" role="status"></p><label for="mode">دسترسی فضای کار</label><select id="mode"><option value="read">فقط خواندن</option><option value="write">خواندن و نوشتن</option></select><p class="subtle">شبکهٔ ابزارها و ارتقای دسترسی خاموش‌اند.</p>
 <label for="scopeKind">پوشهٔ مجاز</label><select id="scopeKind" aria-describedby="scopeHelp"><option value="managed">فضای کار اختصاصی این ایجنت</option><option value="external">فقط یک پوشهٔ موجود</option></select>
 <p class="subtle scope-guide" id="scopeHelp"></p>
 <div id="externalFields" hidden><label for="folderPath">مسیر کامل پوشه</label><input id="folderPath" type="text" dir="ltr" maxlength="1024" placeholder="C:\Users\Nima\Projects\my-app" autocomplete="off" spellcheck="false" aria-describedby="folderHelp"><p class="subtle" id="folderHelp">می‌توانی مسیر کامل را از نوار آدرس File Explorer کپی کنی. پوشهٔ اصلی سیستم را وارد نکن.</p>

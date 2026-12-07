@@ -6,12 +6,22 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createDesk, codexArgs, windowsProbe, sandboxCliArgs } from '../server.mjs';
 
-async function boot(t,{reject=false,persistDir}={}) {
+async function boot(t,{reject=false,persistDir,showModel=false,catalogMissing=false}={}) {
   const d=persistDir??await fs.mkdtemp(path.join(tmpdir(),'desk-test-'));
   const stub=path.join(d,'codex-test');
   await fs.writeFile(stub,'#!'+process.execPath+'\n'+`
   const fs=require('node:fs'), a=process.argv.slice(2);
   if(a.includes('--help')) return console.log('--ignore-user-config --ignore-rules --ephemeral --json');
+  if(a[0]==='debug'){
+    if(${catalogMissing}||a.join(' ')!=='debug models --bundled')process.exit(1);
+    console.error('Synthetic CLI warning');
+    return console.log(JSON.stringify({models:[
+      {slug:'test-sol',display_name:'Test Sol',visibility:'list'},
+      {slug:'test-astra',display_name:'Test Astra',visibility:'list'},
+      {slug:'test-sol',visibility:'list'}, {slug:'hidden-test',visibility:'hide'},
+      {slug:'--argument',visibility:'list'}
+    ]}));
+  }
   if(a[0]==='login') return console.log('Logged in using ChatGPT');
   if(a[0]==='sandbox'){
     if(${reject}) {console.log('DESK_PROBE:OUTSIDE_READ');process.exit(22);}
@@ -20,7 +30,7 @@ async function boot(t,{reject=false,persistDir}={}) {
   }
   fs.readFileSync(0,'utf-8');
   if(a.some(x=>x.includes('"."="write"'))) fs.writeFileSync('report.md','# Synthetic report');
-  for(const x of [{type:'item.completed',item:{type:'agent_message',text:'Synthetic adapter result'}},{type:'turn.completed'}]) console.log(JSON.stringify(x));
+  for(const x of [{type:'item.completed',item:{type:'agent_message',text:${showModel}?(a.includes('--model')?a[a.indexOf('--model')+1]:'CLI default'):'Synthetic adapter result'}},{type:'turn.completed'}]) console.log(JSON.stringify(x));
   `,{mode:0o700});
   const handle=createDesk({dataDir:d,env:{...process.env,AGENT_DESK_CODEX_BIN:stub},html:'<meta name="desk-session" content="__SESSION__">',css:'',js:''});
   const s=handle.server;await new Promise(ok=>s.listen(0,'127.0.0.1',ok));
@@ -110,4 +120,42 @@ test('permanent deletion requires the explicit target and protects workspace fil
   snapshot=JSON.parse(await fs.readFile(path.join(x.d,'state.json'),'utf8'));
   assert.deepEqual(snapshot.agents,[b]);assert.equal(snapshot.runs.length,0);
   assert.equal(await fs.readFile(path.join(x.d,'work',a.id,'report.md'),'utf8'),'# Synthetic report');
+});
+test('Codex catalog is read-only, visible, unique, and excludes invalid IDs',async t=>{
+  const x=await boot(t);
+  const c=await (await x.req('/api/codex/models')).json();
+  assert.deepEqual(c,{available:true,models:[{id:'test-sol',label:'Test Sol'},{id:'test-astra',label:'Test Astra'}]});
+  assert.equal((await x.req('/api/codex/models','GET',undefined,{'X-Desk-Token':'wrong'})).status,403);
+  const y=await boot(t,{catalogMissing:true});
+  assert.deepEqual(await (await y.req('/api/codex/models')).json(),{available:false,models:[]});
+});
+test('Codex model follows user override, then saved default, then CLI default',async t=>{
+  const x=await boot(t,{showModel:true}), a=await x.agent();
+  const settings='/api/settings/codex', agentURL='/api/agents/'+a.id;
+  assert.equal((await x.run(a)).status,202);
+  assert.equal((await x.result()).output,'CLI default');
+  assert.equal((await x.req(settings,'PUT',{model:'test-sol'},{Origin:'http://evil.invalid'})).status,403);
+  assert.equal((await x.req(settings,'PUT',{model:'--sandbox'})).status,400);
+  assert.equal((await x.req(settings,'PUT',{model:'test-sol'})).status,200);
+  assert.equal((await x.run(a)).status,409);
+  assert.equal((await x.run(a,{codexModel:'test-sol'})).status,202);
+  const usedDefault=await x.result();
+  assert.equal(usedDefault.output,'test-sol');assert.equal(usedDefault.model,'test-sol');
+  const override=await (await x.req(agentURL,'PUT',{...a,model:'test-astra'})).json();
+  assert.equal(override.scopeVersion,a.scopeVersion);
+  assert.equal((await x.run(override,{codexModel:'test-astra'})).status,202);
+  assert.equal((await x.result()).output,'test-astra');
+  const saved=JSON.parse(await fs.readFile(path.join(x.d,'state.json'),'utf8'));
+  assert.equal(saved.codexDefaultModel,'test-sol');assert.equal(saved.agents[0].model,'test-astra');
+  assert.equal((await x.req(settings,'PUT',{model:''})).status,200);
+  assert.equal((await x.run(override,{codexModel:'test-astra'})).status,202);
+  assert.equal((await x.result()).output,'test-astra');
+});
+test('model override preserves Windows MXC and the existing permission flags',()=>{
+  const base=codexArgs('read','C:\\Test workspace','win32');
+  const desired=codexArgs('read','C:\\Test workspace','win32','','test-sol');
+  const at=desired.indexOf('--model');
+  assert.equal(desired[at+1],'test-sol');
+  assert.deepEqual([...desired.slice(0,at),...desired.slice(at+2)],base);
+  assert.throws(()=>codexArgs('read','C:\\Test workspace','win32','','--sandbox'));
 });

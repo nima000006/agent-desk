@@ -41,3 +41,16 @@ npm start
 ```
 
 The tests cover the local API, permission checks, and deletion. The interface and folder-picker flow were exercised in Chromium with a simulated adapter; the native Windows dialog and a complete live Codex run are not asserted by those tests.
+
+## Pick a Codex model
+
+Use **مدل پیش‌فرض Codex** in the connections panel, or override it in an individual
+Codex agent’s editor. An agent override takes precedence over the Agent Desk default,
+and a blank default lets Codex CLI choose. The selector reads the installed CLI’s
+bundled, visible catalog via `codex debug models --bundled`: it does not start an
+inference turn or guarantee that your account can run every listed model. Update
+Codex CLI if it cannot list models. A rejected selection is reported by the normal
+Codex error path; Agent Desk does not silently retry with another model.
+
+The choice is stored with existing local Agent Desk data. Changing it does not
+change which folders the agent can access, and does not erase its chats.
