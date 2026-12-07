@@ -1,0 +1,8 @@
+{
+  "name": "agent-desk",
+  "version": "0.2.1",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "build": "node pack.mjs", "start": "node agent-desk.mjs", "test": "node --test" }
+}
