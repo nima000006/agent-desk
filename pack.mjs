@@ -3,7 +3,10 @@ const directory=new URL('./',import.meta.url);
 const read=name=>fs.readFileSync(new URL(name,directory),'utf8');
 const source=read('server.mjs').replace(/(['"])\.\/(providers|repositories)\.mjs\1/g,(_,quote,name)=>quote+'data:text/javascript;base64,'+Buffer.from(read(name+'.mjs')).toString('base64')+quote);
 const client=read('chat-tools.js')+'\n'+read('app.js').replace(/^import \{ createChatTools \} from '\.\/chat-tools\.js';\n/,'');
-const parts=[read('index.html'),read('style.css')+'\n'+read('chat-tools.css'),client].map(JSON.stringify);
+const font=fs.readFileSync(new URL('fonts/Vazirmatn-Variable.woff2',directory)).toString('base64');
+const license='/*\n'+read('fonts/OFL.txt').replaceAll('*/','* /')+'\n*/\n';
+const css=license+read('style.css').replace('__VAZIRMATN_WOFF2__',font)+'\n'+read('chat-tools.css');
+const parts=[read('index.html'),css,client].map(JSON.stringify);
 const startup=`
 const deskPort=Number(process.env.AGENT_DESK_PORT??47321);
 if(!Number.isInteger(deskPort)||deskPort<0||deskPort>65535)throw Error('Invalid port');

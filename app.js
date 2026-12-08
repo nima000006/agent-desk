@@ -23,7 +23,7 @@ const chatTools=createChatTools({mount:$('chatTools'),getChat:()=>({agent:active
 $('chatTools').addEventListener('change',()=>$('approve').checked=false);
 function syncSources(){
   chatTools.sync();
-  const a=active(), x=sourceDrafts.get(a?.id), labels=[x?.repo?.name,x?.handoff?.name].filter(Boolean);
+  const a=active(), x=sourceDrafts.get(a?.id), labels=[x?.repo?.name,x?.handoff?.name,x?.review?.name&&'بازبینی: '+x.review.name].filter(Boolean);
   $('selectedSources').textContent=labels.length?'منبع آمادهٔ ارسال: '+labels.join('، '):'';
   $('selectedSources').hidden=$('clearSources').hidden=!labels.length;
   $('openRepoFile').hidden=!a?.repositoryGrant;
@@ -59,10 +59,28 @@ function approval(a) {
   if(effectiveCodexModel(a)){const model=el('bdi',effectiveCodexModel(a));model.dir='ltr';p.append(' مدل: ',model,'.');}
   p.append(' محتوای لازم برای پاسخ ممکن است به OpenAI ارسال شود.');
 }
+const directSubagents=id=>state.agents.filter(x=>x.supervisorId===id);
+const eligibleReview=(run,agent)=>run?.status==='done'&&!run.deletedAnswer&&!!run.output&&state.agents.some(x=>x.id===run.agentId&&x.supervisorId===agent.id);
+let teamKey='';
+function teamLayout(a){
+  const children=a?directSubagents(a.id):[], parent=state.agents.find(x=>x.id===a?.supervisorId);
+  const completed=children.map(child=>{
+    const runs=state.runs.filter(x=>x.agentId===child.id&&x.status==='done'&&!x.deletedAnswer&&x.output);
+    return [child.id,child.name,runs.length,runs.filter(r=>state.runs.some(j=>j.agentId===a.id&&j.reviewOf===r.id&&j.status==='done'&&!j.deletedAnswer)).length];
+  });
+  const key=JSON.stringify([a?.id,parent?.name,completed]);if(teamKey===key)return;teamKey=key;
+  $('supervisorSummary').textContent=parent?'ناظر: '+parent.name:children.length?'این ایجنت ناظر زیرایجنت‌های زیر است.':'هنوز زیرایجنتی تعریف نشده.';
+  $('subagentsList').replaceChildren(...completed.map(([id,name,count,reviewed])=>{
+    const li=el('li'),jump=el('button',name,'link');
+    jump.type='button';jump.onclick=()=>switchAgent(id);
+    li.append(jump,' · '+digits.format(count)+' پاسخ آماده، '+digits.format(reviewed)+' بازبینی‌شده');return li;
+  }));
+  $('openReview').hidden=!children.length;$('openReview').disabled=!completed.some(row=>row[2]);
+}
 function layout(){
   if(!active()&&state.agents.length){current=state.agents[0].id;$('task').value=drafts.get(current)??'';}
   syncSources();
-  const a=active(), next=JSON.stringify([current,state.agents,state.codexDefaultModel]);
+  const a=active();teamLayout(a);const next=JSON.stringify([current,state.agents,state.codexDefaultModel]);
   if(uiKey!==next){
     uiKey=next;$('count').textContent=digits.format(state.agents.length);
     $('agents').replaceChildren(...(state.agents.length?state.agents.map(item=>{
@@ -205,6 +223,11 @@ function openEditor(a){
   $('repoGrant').replaceChildren(new Option('بدون مخزن',''),...connections.repositories.map(x=>new Option(x.repository+' · '+x.provider,repoKey(x))));
   if(grant&&![...$('repoGrant').options].some(o=>o.value===grant))$('repoGrant').add(new Option(a.repositoryGrant.repository+' · اتصال مجدد لازم است',grant));
   $('repoGrant').value=grant;
+  const descendants=new Set(a?[a.id]:[]);
+  for(let i=0;i<state.agents.length;i++)for(const child of state.agents)if(descendants.has(child.supervisorId))descendants.add(child.id);
+  $('supervisorId').replaceChildren(new Option('بدون ناظر',''),...state.agents.filter(x=>!descendants.has(x.id)).map(x=>new Option(x.name,x.id)));
+  $('supervisorId').value=a?.supervisorId??'';
+
   modelOptions('agentCodexModel','agentModelHint',a?.provider==='codex'?a.model:'');
   if($('provider').value==='codex')void loadCodexChoices();$('instructions').value=a?.instructions??'';$('formError').hidden=true;fields();$('agentDialog').showModal();$('agentName').focus();
 }
@@ -280,7 +303,7 @@ $('agentform').addEventListener('submit',async e=>{
   const folderPath=choosingFolder?$('folderPath').value.trim():'';
   try{
     if(choosingFolder&&!folderPath)throw Error('مسیر کامل پوشه را وارد کن.');
-    const a=await api(editing?'/api/agents/'+editing:'/api/agents',editing?'PUT':'POST',{name:$('agentName').value,provider:p,mode:p==='codex'?$('mode').value:'none',model:p==='codex'?$('agentCodexModel').value:$('model').value,instructions:$('instructions').value,folderPath,repositoryKey:$('repoGrant').value});
+    const a=await api(editing?'/api/agents/'+editing:'/api/agents',editing?'PUT':'POST',{name:$('agentName').value,provider:p,mode:p==='codex'?$('mode').value:'none',model:p==='codex'?$('agentCodexModel').value:$('model').value,instructions:$('instructions').value,folderPath,repositoryKey:$('repoGrant').value,supervisorId:$('supervisorId').value});
     if(current!==a.id){if(current)drafts.set(current,$('task').value);current=a.id;$('task').value=drafts.get(current)??'';}
     // A prior poll must not replace the newly saved agent with its old scope.
     if(refreshPromise)await refreshPromise;
@@ -295,7 +318,7 @@ $('runform').addEventListener('submit',async e=>{
   const attachment=chatTools.attachmentFor(a.id), sources=sourceDrafts.get(a.id);
   sending=true;$('run').disabled=true;
   try{
-    await api('/api/runs','POST',{agentId:a.id,task,mode:a.mode,provider:a.provider,scopeVersion:a.scopeVersion,codexModel:effectiveCodexModel(a),approved:$('approve').checked,attachment,repositorySelection:sources?.repo?.id,handoffId:sources?.handoff?.id});
+    await api('/api/runs','POST',{agentId:a.id,task,mode:a.mode,provider:a.provider,scopeVersion:a.scopeVersion,codexModel:effectiveCodexModel(a),approved:$('approve').checked,attachment,repositorySelection:sources?.repo?.id,handoffId:sources?.handoff?.id,reviewRunId:sources?.review?.id});
     chatTools.clearAttachment(a.id,attachment);if(sourceDrafts.get(a.id)===sources)sourceDrafts.delete(a.id);
     if(drafts.get(a.id)===task)drafts.delete(a.id);
     if(current===a.id&&$('task').value===task){$('task').value='';$('approve').checked=false;}
@@ -383,14 +406,17 @@ $('connectionDisconnect').onclick=async()=>{
 function openSource(kind){
   const a=active();if(!a)return;
   sourcePick={agentId:a.id,scope:a.scopeVersion,kind,candidate:null};$('sourcePreview').textContent='';$('sourceStatus').textContent='';$('sourceAdd').disabled=true;
-  $('handoffPick').hidden=kind!=='handoff';$('repoPick').hidden=kind!=='repo';$('repoFilePath').value='';
-  if(kind==='handoff'){
-    const options=state.runs.filter(x=>x.agentId!==a.id&&x.status==='done'&&!x.deletedAnswer&&x.output);
+  $('handoffPick').hidden=kind==='repo';$('repoPick').hidden=kind!=='repo';$('repoFilePath').value='';
+  $('sourceTitle').textContent=kind==='review'?'بازبینی پاسخ زیرایجنت':'افزودن منبع به پیش‌نویس';
+  if(kind==='handoff'||kind==='review'){
+    const options=state.runs.filter(x=>kind==='review'?eligibleReview(x,a):x.agentId!==a.id&&x.status==='done'&&!x.deletedAnswer&&x.output);
     $('handoffAnswer').replaceChildren(new Option('یک پاسخ انتخاب کن',''),...options.map(x=>new Option(x.agentName+' · '+x.output.slice(0,40),x.id)));
     if(!options.length)$('sourceStatus').textContent='هنوز پاسخ آماده‌ای از ایجنت دیگر وجود ندارد.';
   }
   $('sourceDialog').showModal();
 }
+$('openReview').onclick=()=>openSource('review');
+$('newSubagent').onclick=()=>{const parent=active();if(!parent)return;$('new').click();$('supervisorId').value=parent.id;};
 $('openHandoff').onclick=()=>openSource('handoff');$('openRepoFile').onclick=()=>openSource('repo');
 $('sourceClose').onclick=()=>$('sourceDialog').close();
 $('sourceDialog').addEventListener('close',()=>{sourcePick=null;$('sourcePreview').textContent='';});
@@ -412,7 +438,12 @@ $('loadRepoFile').onclick=async()=>{
 };
 $('sourceAdd').onclick=()=>{
   const p=sourcePick;if(!p?.candidate||current!==p.agentId||active()?.scopeVersion!==p.scope)return;
-  sourceDrafts.set(current,{...sourceDrafts.get(current),[p.kind]:p.candidate});$('approve').checked=false;syncSources();$('sourceDialog').close();
+  sourceDrafts.set(current,{...sourceDrafts.get(current),[p.kind]:p.candidate});
+  if(p.kind==='review'&&!$('task').value.trim()){
+    $('task').value='پاسخ زیرایجنت را بازبینی کن: نکات درست، اشکال‌های مشخص و قدم بعدی را بنویس. موارد تأییدنشده را جدا کن.';
+    drafts.set(current,$('task').value);
+  }
+  $('approve').checked=false;syncSources();$('sourceDialog').close();
 };
 void readConnections().catch(()=>{});
 void refresh();setInterval(()=>{if(!document.hidden&&!$('agentDialog').open&&!$('codexDialog').open&&!$('connectionsDialog').open&&!$('sourceDialog').open)void refresh();},1200);
