@@ -64,3 +64,9 @@ change which folders the agent can access, and does not erase its chats.
 5. **Export** downloads Markdown or opens the browser's print dialog with **Save as PDF**. Exports follow the selected conversation and don't include raw attachment bodies.
 
 Keys are memory-only and are erased from app memory on disconnect or restart; revoke a key at its provider if you no longer need it. Private file content is sent only after explicit approval and may appear in the model's response, which is stored in the selected agent's local chat history. Don't send credentials or confidential files. No agent gains a new network or terminal capability through the hosted text adapters; the existing Codex sandbox is unchanged. For first-time use, test with a throwaway folder and non-sensitive data.
+
+## Supervisors and subagents
+
+Open an agent and choose **زیرایجنت** to create a child, or select **ایجنت ناظر** in an existing agent's settings. A supervisor sees its direct subagents, which have answers ready, and which answers have completed reviews. Use **بازبینی پاسخ زیرایجنت** to select a finished answer, inspect the exact text to share (up to 3,000 characters), and approve the supervisor's message. This does not start agents automatically, import a child's conversation, or inherit its files, repository permissions, or account. Agents keep their own access settings; circular supervisor relationships are rejected.
+
+The interface bundles [Vazirmatn](https://github.com/rastikerdar/vazirmatn) under the SIL Open Font License for offline Persian text. No CDN request is made.

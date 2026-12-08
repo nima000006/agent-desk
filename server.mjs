@@ -284,7 +284,7 @@ export function createDesk({ dataDir=DEFAULT_DATA, env=process.env, html, css, j
     try {fs.writeFileSync(temp,JSON.stringify(state),{mode:0o600,flag:'wx'});fs.renameSync(temp,db);}
     finally{if(fs.existsSync(temp)) fs.unlinkSync(temp);}
   }
-  for(const a of state.agents){a.folderPath??='';a.scopeVersion??=randomUUID();}
+  for(const a of state.agents){a.folderPath??='';a.scopeVersion??=randomUUID();a.supervisorId??='';}
   for(const j of state.runs) if(j.status==='running'){j.status='interrupted';j.finishedAt=new Date().toISOString();}
   save();
   const agentFor=id=>{if(!ID.test(id))throw invalid('شناسه معتبر نیست.'); const a=state.agents.find(x=>x.id===id);if(!a)throw invalid('ایجنت پیدا نشد.',404);return a;};
@@ -359,11 +359,11 @@ export function createDesk({ dataDir=DEFAULT_DATA, env=process.env, html, css, j
     consume(txt);
     if(!done)throw Error('Ollama پایان اجرا را گزارش نکرد.');
   }
-  function approve(a, task, contexts=[]) {
+  function approve(a, task, contexts=[], reviewOf='') {
     if(active)throw invalid('یک تسک در حال اجراست.',409);
     const routerEpoch=routerEpochs.get(a.provider);
     const turns=recentTurns(ROUTERS.has(a.provider)?state.runs.filter(j=>routerEpoch&&j.routerEpoch===routerEpoch):state.runs,a);
-    const j={id:randomUUID(),agentId:a.id,agentName:a.name,provider:a.provider,...(routerEpoch?{routerEpoch}:{}),mode:a.mode,scopeVersion:a.scopeVersion,folderPath:a.folderPath,model:a.provider==='codex'?effectiveCodexModel(a):a.model,task,...(contexts.length?{sources:contexts.map(({name,kind})=>({name,kind})),attachment:{name:contexts.map(x=>x.name).join('، ')}}:{}),status:'running',createdAt:new Date().toISOString(),output:'',logs:[]};
+    const j={id:randomUUID(),agentId:a.id,agentName:a.name,provider:a.provider,...(routerEpoch?{routerEpoch}:{}),mode:a.mode,scopeVersion:a.scopeVersion,folderPath:a.folderPath,...(reviewOf?{reviewOf}:{}),model:a.provider==='codex'?effectiveCodexModel(a):a.model,task,...(contexts.length?{sources:contexts.map(({name,kind})=>({name,kind})),attachment:{name:contexts.map(x=>x.name).join('، ')}}:{}),status:'running',createdAt:new Date().toISOString(),output:'',logs:[]};
     state.runs.unshift(j);state.runs=state.runs.slice(0,240);save();
     const ctx={id:j.id,abort:new AbortController(),child:null,stopping:false};active=ctx;
     const stop=()=>{ctx.stopping=true;ctx.abort.abort();ctx.child?.kill();};
@@ -408,14 +408,27 @@ export function createDesk({ dataDir=DEFAULT_DATA, env=process.env, html, css, j
       else if(old?.repositoryGrant&&repoKey(old.repositoryGrant)===q.repositoryKey)repositoryGrant=old.repositoryGrant;
       else throw invalid('ابتدا مخزن را از بخش اتصال‌ها انتخاب کن.');
     } else if(!Object.hasOwn(q,'repositoryKey'))repositoryGrant=old?.repositoryGrant??null;
-    const same=old?.provider===provider&&old?.mode===mode&&old?.folderPath===folderPath&&(provider==='codex'||old?.model===picked)&&JSON.stringify(old?.repositoryGrant??null)===JSON.stringify(repositoryGrant);
-    return {id:old?.id??randomUUID(),name,instructions,provider,mode,model:picked,folderPath,repositoryGrant,scopeVersion:same?old.scopeVersion:randomUUID()};
+    const supervisorId=clean(Object.hasOwn(q,'supervisorId')?q.supervisorId:(old?.supervisorId??''),36);
+    if(supervisorId){
+      if(!ID.test(supervisorId))throw invalid('شناسهٔ ناظر معتبر نیست.');
+      const byId=new Map(state.agents.map(x=>[x.id,x]));
+      const seen=new Set(old?[old.id]:[]);
+      let node=supervisorId;
+      while(node){
+        if(seen.has(node))throw invalid('این انتخاب یک حلقه در ساختار ایجنت‌ها می‌سازد.',409);
+        const parent=byId.get(node);
+        if(!parent)throw invalid('ناظر انتخاب‌شده وجود ندارد.',409);
+        seen.add(node);node=parent.supervisorId||'';
+      }
+    }
+    const same=old?.provider===provider&&old?.mode===mode&&old?.folderPath===folderPath&&(provider==='codex'||old?.model===picked)&&JSON.stringify(old?.repositoryGrant??null)===JSON.stringify(repositoryGrant)&&(old?.supervisorId??'')===supervisorId;
+    return {id:old?.id??randomUUID(),name,instructions,provider,mode,model:picked,folderPath,repositoryGrant,supervisorId,scopeVersion:same?old.scopeVersion:randomUUID()};
   }
   let server;
   server=http.createServer(async(req,res)=>{
     const port=server.address().port, origin='http://127.0.0.1:'+port, host='127.0.0.1:'+port;
     res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cache-Control','no-store');res.setHeader('X-Frame-Options','DENY');
-    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; font-src data:; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
     const send=(status,obj)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(obj));};
     const serve=(t,s)=>{res.writeHead(200,{'Content-Type':t+'; charset=utf-8'});res.end(s);};
     try {
@@ -501,6 +514,7 @@ export function createDesk({ dataDir=DEFAULT_DATA, env=process.env, html, css, j
           // Hard delete the agent and its turns from application state only.
           // No filesystem paths are removed, even for its managed workspace.
           state.agents=state.agents.filter(x=>x.id!==a.id);
+          for(const member of state.agents)if(member.supervisorId===a.id){member.supervisorId='';member.scopeVersion=randomUUID();}
           state.runs=state.runs.filter(j=>j.agentId!==a.id);
           save();return send(200,{ok:true});
         }
@@ -558,7 +572,14 @@ export function createDesk({ dataDir=DEFAULT_DATA, env=process.env, html, css, j
           if(!run)throw invalid('پاسخ مبدأ دیگر برای انتقال موجود نیست.',409);
           contexts.push({kind:'handoff',name:run.agentName,text:run.output.slice(0,3000)});
         }
-        const job=approve({...a},task,contexts);
+        let reviewOf='';
+        if(q.reviewRunId){
+          const reviewed=state.runs.find(x=>x.id===q.reviewRunId&&x.status==='done'&&!x.deletedAnswer&&x.output);
+          if(!reviewed||!state.agents.some(x=>x.id===reviewed.agentId&&x.supervisorId===a.id))throw invalid('فقط پاسخ حاضر و کاملِ یکی از زیرایجنت‌های مستقیم را می‌توان بازبینی کرد.',409);
+          reviewOf=reviewed.id;
+          contexts.push({kind:'subagent-review',name:reviewed.agentName,text:reviewed.output.slice(0,3000)});
+        }
+        const job=approve({...a},task,contexts,reviewOf);
         if(selection)repoSelections.delete(q.repositorySelection);
         return send(202,job);
       }

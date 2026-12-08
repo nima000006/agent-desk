@@ -3,7 +3,7 @@
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="desk-session" content="__SESSION__"><title>Agent Desk | میز کار ایجنت‌ها</title><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script></head>
 <body>
 <a class="skip" href="#main">رفتن به محتوای اصلی</a>
-<header><div class="top frame"><div class="brand"><span class="mark" aria-hidden="true">⌘</span><div><strong dir="ltr">Agent Desk</strong><small>میز کار ایجنت‌ها</small></div></div><div class="local"><i></i> اجرای محلی <span dir="ltr">· 0.4.0</span></div></div></header>
+<header><div class="top frame"><div class="brand"><span class="mark" aria-hidden="true">⌘</span><div><strong dir="ltr">Agent Desk</strong><small>میز کار ایجنت‌ها</small></div></div><div class="local"><i></i> اجرای محلی <span dir="ltr">· 0.4.1</span></div></div></header>
 <main id="main" class="frame">
 <section class="hero"><div><p class="eyebrow">فضای کار شخصی</p><h1>گفت‌وگو با ایجنت‌ها</h1><p>برای هر ایجنت یک گفت‌وگو، با دسترسی مشخص و تاریخچهٔ جدا.</p></div><button id="new" class="primary" type="button">＋ ایجنت جدید</button></section>
 <p class="notice" id="notice" role="status" hidden></p>
@@ -21,6 +21,12 @@
 <p id="scopeDetail" class="scopeinfo" hidden><span>پوشهٔ مجاز:</span> <bdi dir="ltr" id="activeFolder"></bdi></p>
 <p id="externalNote" class="subtle" hidden>Codex فایل‌ها را مستقیم در همین پوشه می‌خواند؛ در این حالت چیزی از این فرم آپلود نمی‌شود.</p>
 <section id="filesSection" class="files"><div class="cardhead"><h3>فایل‌های فضای کار</h3><button type="button" class="secondary" id="addfile">افزودن فایل متنی</button><input id="file" type="file" hidden></div><div id="files" class="muted filelist">هنوز فایلی اضافه نشده.</div><small>فقط فایل‌هایی را اضافه کن که اجازه داری در اختیار ایجنت بگذاری.</small></section>
+<section id="teamPanel" class="files" aria-labelledby="teamTitle">
+<div class="cardhead"><h3 id="teamTitle">ناظر و زیرایجنت‌ها</h3><button type="button" class="secondary" id="newSubagent">＋ زیرایجنت</button></div>
+<p class="subtle" id="supervisorSummary"></p><ul id="subagentsList"></ul>
+<button type="button" class="secondary" id="openReview" hidden>بازبینی پاسخ زیرایجنت</button>
+<p class="subtle">فقط پاسخ انتخابی برای بازبینی ارسال می‌شود. دسترسی فایل، مخزن یا حساب منتقل نمی‌شود.</p>
+</section>
 <section class="conversation" aria-labelledby="historyTitle">
 <div class="cardhead"><h3 id="historyTitle">پیام‌ها</h3><span class="subtle">تاریخچهٔ همین ایجنت</span></div>
 <div class="active-other" id="otherRun" hidden><span id="otherRunLabel"></span><button type="button" class="secondary" id="stopOther">توقف اجرا</button></div>
@@ -57,7 +63,10 @@
 <div id="externalFields" hidden><label for="folderPath">مسیر کامل پوشه</label><input id="folderPath" type="text" dir="ltr" maxlength="1024" placeholder="C:\Users\Nima\Projects\my-app" autocomplete="off" spellcheck="false" aria-describedby="folderHelp"><p class="subtle" id="folderHelp">می‌توانی مسیر کامل را از نوار آدرس File Explorer کپی کنی. پوشهٔ اصلی سیستم را وارد نکن.</p>
 <button type="button" id="pickFolder" class="secondary" hidden>انتخاب پوشه از ویندوز</button><p class="subtle" id="pickerStatus" role="status" hidden></p></div></div>
 <div id="ollamaFields" hidden><label for="model">شناسهٔ مدل</label><input dir="ltr" id="model" list="models" maxlength="100" placeholder="نام مدل نصب‌شده"><datalist id="models"></datalist><p class="subtle" id="modelHelp">مدل دسترسی مستقیم به فایل یا اجرای فرمان ندارد.</p></div>
-<label for="repoGrant">مخزن قابل استفاده <span class="muted">اختیاری</span></label><select id="repoGrant"><option value="">بدون مخزن</option></select><p class="subtle">فقط فایلی که خودت انتخاب، پیش‌نمایش و ارسال می‌کنی به ایجنت می‌رسد؛ ایجنت به حساب یا کل مخزن دسترسی مستقیم ندارد.</p><label for="instructions">نقش و دستور ثابت <span class="muted">اختیاری</span></label><textarea id="instructions" dir="auto" rows="4" maxlength="5000" placeholder="مثلاً کوتاه جواب بده و تغییر پیشنهادی را دلیل‌دار بنویس."></textarea>
+<label for="repoGrant">مخزن قابل استفاده <span class="muted">اختیاری</span></label><select id="repoGrant"><option value="">بدون مخزن</option></select><p class="subtle">فقط فایلی که خودت انتخاب، پیش‌نمایش و ارسال می‌کنی به ایجنت می‌رسد؛ ایجنت به حساب یا کل مخزن دسترسی مستقیم ندارد.</p><label for="supervisorId">ایجنت ناظر <span class="muted">اختیاری</span></label>
+<select id="supervisorId"><option value="">بدون ناظر</option></select>
+<p class="subtle">با انتخاب ناظر، این ایجنت در فهرست زیرایجنت‌های او دیده می‌شود. اجرای خودکار فعال نمی‌شود.</p>
+<label for="instructions">نقش و دستور ثابت <span class="muted">اختیاری</span></label><textarea id="instructions" dir="auto" rows="4" maxlength="5000" placeholder="مثلاً کوتاه جواب بده و تغییر پیشنهادی را دلیل‌دار بنویس."></textarea>
 <div class="cardfoot"><button class="primary" type="submit">ذخیرهٔ ایجنت</button></div></form></dialog>
 <dialog id="fileDialog" aria-labelledby="fileTitle" aria-describedby="fileMeta">
 <div class="cardhead"><h2 id="fileTitle">پیش‌نمایش فایل متنی</h2><button class="link" id="fileCancel" type="button">انصراف</button></div>
