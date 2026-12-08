@@ -1,0 +1,46 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createDesk } from '../server.mjs';
+
+test('supervisor reviews only a current direct subagent result after explicit approval',async t=>{
+  const dir=await fs.mkdtemp(path.join(tmpdir(),'desk-teams-'));
+  const calls=[];
+  const routers={status:()=>({verified:true}),async chat(id,{messages}){
+    calls.push(messages.at(-1).content);
+    return 'Reviewed example output '+calls.length;
+  }};
+  const handle=createDesk({dataDir:dir,html:'__SESSION__',css:'',js:'',routers});
+  await new Promise(resolve=>handle.server.listen(0,'127.0.0.1',resolve));
+  t.after(async()=>{handle.close();await fs.rm(dir,{recursive:true,force:true});});
+  const origin='http://127.0.0.1:'+handle.server.address().port, token=await (await fetch(origin)).text();
+  const api=(endpoint,method='GET',body)=>fetch(origin+endpoint,{method,headers:{'X-Desk-Token':token,Origin:origin,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});
+  const seed={provider:'openrouter',mode:'none',model:'test-model'};
+  const create=(name,supervisorId='')=>api('/api/agents','POST',{...seed,name,supervisorId}).then(r=>r.json());
+  const edit=(a,supervisorId)=>api('/api/agents/'+a.id,'PUT',{...seed,name:a.name,supervisorId});
+  const run=(a,patch={})=>api('/api/runs','POST',{agentId:a.id,provider:a.provider,mode:a.mode,scopeVersion:a.scopeVersion,approved:true,task:'Internal sample task text',...patch});
+  const state=()=>api('/api/state').then(r=>r.json());
+  const afterRun=async()=>{for(let i=0;i<30;i++){const result=(await state()).runs[0];if(result?.status==='done')return result;await sleep(15);}throw Error('run did not complete');};
+  const parent=await create('Supervisor'), child=await create('Direct child',parent.id), grandchild=await create('Nested child',child.id), outsider=await create('Unrelated');
+  assert.equal((await edit(parent,child.id)).status,409);
+  assert.equal((await edit(parent,parent.id)).status,409);
+  assert.equal((await run(child)).status,202);const direct=await afterRun();
+  assert.equal((await run(grandchild)).status,202);const nested=await afterRun();
+  assert.equal((await run(parent,{reviewRunId:direct.id,approved:false})).status,409);
+  assert.equal((await run(parent,{reviewRunId:nested.id})).status,409);
+  assert.equal((await run(outsider,{reviewRunId:direct.id})).status,409);
+  assert.equal(calls.length,2);
+  assert.equal((await run(parent,{reviewRunId:direct.id,task:'Review the selected output'})).status,202);
+  const review=await afterRun();
+  assert.equal(review.reviewOf,direct.id);
+  assert.match(calls[2],/Reviewed example output 1/);
+  assert.doesNotMatch(calls[2],/Internal sample task text|Reviewed example output 2/);
+  const moved=await edit(child,outsider.id);
+  assert.equal(moved.status,200);assert.notEqual((await moved.json()).scopeVersion,child.scopeVersion);
+  assert.equal((await run(parent,{reviewRunId:direct.id})).status,409);
+  assert.equal((await api('/api/agents/'+outsider.id,'DELETE',{confirmation:'delete-agent',scopeVersion:outsider.scopeVersion})).status,200);
+  assert.equal((await state()).agents.find(x=>x.id===child.id).supervisorId,'');
+});

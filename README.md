@@ -54,3 +54,19 @@ Codex error path; Agent Desk does not silently retry with another model.
 
 The choice is stored with existing local Agent Desk data. Changing it does not
 change which folders the agent can access, and does not erase its chats.
+
+## Connections, handoffs, and exports
+
+1. Open **اتصال حساب یا مخزن**. Choose Codex and click **ورود در مرورگر** to start the installed CLI's official ChatGPT browser sign-in. Agent Desk never asks for a ChatGPT password or session cookie. Then click **بررسی اتصال**. Codex CLI still needs to be installed; changing the account does not require Administrator access.
+2. **OpenRouter** needs a dedicated regular API key from its [Keys page](https://openrouter.ai/settings/keys); use a spending limit. **9Router** must already be running locally at `127.0.0.1:20128` with its standard OpenAI-compatible API. Enter its dashboard key only if required. Test the connection, then choose the provider and model when editing an agent. The model may cost money; availability and free tiers are provider-specific. 9Router itself can forward selected content to an upstream provider.
+3. **GitHub/GitLab.com**: enter one repository and optionally a branch/ref. Public repositories need no token. For a private GitHub repository, use a fine-grained PAT restricted to that repository with read-only Contents. For GitLab.com, use a fine-grained token limited to that project with Project, Commit and Repository read permissions. Select the configured repository in that agent’s settings, then preview and explicitly attach an exact file. The connection is pinned to one commit. Reconnect and reselect to use a newer snapshot. No Git writes or unattended repository reads.
+4. **Chat attachments and handoffs**: attach a small UTF-8 document (up to 12 KB; TXT, Markdown, CSV, JSON, or LOG), preview one repository file (up to 12 KB), or transfer a selected previous reply from another agent. Adding any one of these only prepares the current draft. The receiving agent runs only after the send approval. No automatic agent loops or inbound public webhooks.
+5. **Export** downloads Markdown or opens the browser's print dialog with **Save as PDF**. Exports follow the selected conversation and don't include raw attachment bodies.
+
+Keys are memory-only and are erased from app memory on disconnect or restart; revoke a key at its provider if you no longer need it. Private file content is sent only after explicit approval and may appear in the model's response, which is stored in the selected agent's local chat history. Don't send credentials or confidential files. No agent gains a new network or terminal capability through the hosted text adapters; the existing Codex sandbox is unchanged. For first-time use, test with a throwaway folder and non-sensitive data.
+
+## Supervisors and subagents
+
+Open an agent and choose **زیرایجنت** to create a child, or select **ایجنت ناظر** in an existing agent's settings. A supervisor sees its direct subagents, which have answers ready, and which answers have completed reviews. Use **بازبینی پاسخ زیرایجنت** to select a finished answer, inspect the exact text to share (up to 3,000 characters), and approve the supervisor's message. This does not start agents automatically, import a child's conversation, or inherit its files, repository permissions, or account. Agents keep their own access settings; circular supervisor relationships are rejected.
+
+The interface bundles [Vazirmatn](https://github.com/rastikerdar/vazirmatn) under the SIL Open Font License for offline Persian text. No CDN request is made.

@@ -3,14 +3,14 @@
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="desk-session" content="__SESSION__"><title>Agent Desk | میز کار ایجنت‌ها</title><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script></head>
 <body>
 <a class="skip" href="#main">رفتن به محتوای اصلی</a>
-<header><div class="top frame"><div class="brand"><span class="mark" aria-hidden="true">⌘</span><div><strong dir="ltr">Agent Desk</strong><small>میز کار ایجنت‌ها</small></div></div><div class="local"><i></i> اجرای محلی <span dir="ltr">· 0.2.1</span></div></div></header>
+<header><div class="top frame"><div class="brand"><span class="mark" aria-hidden="true">⌘</span><div><strong dir="ltr">Agent Desk</strong><small>میز کار ایجنت‌ها</small></div></div><div class="local"><i></i> اجرای محلی <span dir="ltr">· 0.4.1</span></div></div></header>
 <main id="main" class="frame">
 <section class="hero"><div><p class="eyebrow">فضای کار شخصی</p><h1>گفت‌وگو با ایجنت‌ها</h1><p>برای هر ایجنت یک گفت‌وگو، با دسترسی مشخص و تاریخچهٔ جدا.</p></div><button id="new" class="primary" type="button">＋ ایجنت جدید</button></section>
 <p class="notice" id="notice" role="status" hidden></p>
 <div class="layout">
 <aside class="card side" aria-label="ایجنت‌ها و اتصال‌ها">
 <div class="cardhead"><h2>ایجنت‌های من</h2><span id="count" class="tag">۰</span></div><nav id="agents" aria-label="انتخاب ایجنت"></nav>
-<section class="providers"><div class="cardhead"><h2>اتصال‌ها</h2><button class="link" type="button" id="probe">بررسی اتصال</button></div><div class="prow"><b dir="ltr">Codex</b><span id="codexStatus">بررسی نشده</span></div><div class="prow"><b dir="ltr">Ollama</b><span id="ollamaStatus">بررسی نشده</span></div><details><summary>راهنمای اتصال</summary><p>در ترمینال همین دستگاه، با <code dir="ltr">codex login</code> وارد حساب فعلی ChatGPT شو. Agent Desk رمز یا توکن نمی‌خواهد.</p><p>برای مدل محلی، Ollama را اجرا کن و یک مدل محلی نصب کن. در این حالت ایجنت به فایل‌ها دسترسی ندارد.</p></details><button class="secondary" type="button" id="codexSettings">مدل پیش‌فرض Codex</button></section>
+<section class="providers"><div class="cardhead"><h2>اتصال‌ها</h2><button class="link" type="button" id="probe">بررسی اتصال</button></div><div class="prow"><b dir="ltr">Codex</b><span id="codexStatus">بررسی نشده</span></div><div class="prow"><b dir="ltr">Ollama</b><span id="ollamaStatus">بررسی نشده</span></div><details><summary>راهنمای اتصال</summary><p>در ترمینال همین دستگاه، با <code dir="ltr">codex login</code> وارد حساب فعلی ChatGPT شو. Agent Desk رمز یا توکن نمی‌خواهد.</p><p>برای مدل محلی، Ollama را اجرا کن و یک مدل محلی نصب کن. در این حالت ایجنت به فایل‌ها دسترسی ندارد.</p></details><div class="connect-actions"><button class="primary" type="button" id="connectionsOpen">اتصال حساب یا مخزن</button><button class="secondary" type="button" id="codexSettings">مدل پیش‌فرض Codex</button></div></section>
 </aside>
 <div class="maincol">
 <section class="card work">
@@ -21,12 +21,21 @@
 <p id="scopeDetail" class="scopeinfo" hidden><span>پوشهٔ مجاز:</span> <bdi dir="ltr" id="activeFolder"></bdi></p>
 <p id="externalNote" class="subtle" hidden>Codex فایل‌ها را مستقیم در همین پوشه می‌خواند؛ در این حالت چیزی از این فرم آپلود نمی‌شود.</p>
 <section id="filesSection" class="files"><div class="cardhead"><h3>فایل‌های فضای کار</h3><button type="button" class="secondary" id="addfile">افزودن فایل متنی</button><input id="file" type="file" hidden></div><div id="files" class="muted filelist">هنوز فایلی اضافه نشده.</div><small>فقط فایل‌هایی را اضافه کن که اجازه داری در اختیار ایجنت بگذاری.</small></section>
+<section id="teamPanel" class="files" aria-labelledby="teamTitle">
+<div class="cardhead"><h3 id="teamTitle">ناظر و زیرایجنت‌ها</h3><button type="button" class="secondary" id="newSubagent">＋ زیرایجنت</button></div>
+<p class="subtle" id="supervisorSummary"></p><ul id="subagentsList"></ul>
+<button type="button" class="secondary" id="openReview" hidden>بازبینی پاسخ زیرایجنت</button>
+<p class="subtle">فقط پاسخ انتخابی برای بازبینی ارسال می‌شود. دسترسی فایل، مخزن یا حساب منتقل نمی‌شود.</p>
+</section>
 <section class="conversation" aria-labelledby="historyTitle">
 <div class="cardhead"><h3 id="historyTitle">پیام‌ها</h3><span class="subtle">تاریخچهٔ همین ایجنت</span></div>
 <div class="active-other" id="otherRun" hidden><span id="otherRunLabel"></span><button type="button" class="secondary" id="stopOther">توقف اجرا</button></div>
 <div id="runs" class="runs" aria-label="پیام‌های گفت‌وگو"><p class="muted">هنوز پیامی در این گفت‌وگو نیست.</p></div>
 </section>
 <form id="runform"><label for="task">پیام جدید</label><textarea id="task" rows="4" dir="auto" maxlength="12000" required placeholder="مثلاً notes.md را بخوان و سه تصمیم مهم را خلاصه کن."></textarea>
+<div id="chatTools"></div>
+<div class="connect-actions" id="chatSources"><button type="button" class="secondary" id="openHandoff">انتقال پاسخ از ایجنت دیگر</button><button type="button" class="secondary" id="openRepoFile" hidden>افزودن فایل مخزن</button></div>
+<p class="scopeinfo" id="selectedSources" hidden></p><button type="button" class="link" id="clearSources" hidden>حذف منبع از پیش‌نویس</button>
 <label class="consent"><input type="checkbox" id="approve" required><span id="approvalText">اجرای این تسک را با دسترسی نمایش‌داده‌شده تأیید می‌کنم.</span></label>
 <div class="cardfoot"><button id="run" type="submit" class="primary">ارسال پیام <span aria-hidden="true">←</span></button><span class="muted">یک اجرا در لحظه، حداکثر ۵ دقیقه</span></div></form>
 </div>
@@ -46,14 +55,17 @@
 <div class="cardhead"><h2 id="dialogTitle">ایجنت جدید</h2><button type="button" class="link" id="cancel">بستن</button></div>
 <p id="formError" role="alert" hidden></p>
 <label for="agentName">نام ایجنت</label><input id="agentName" maxlength="60" placeholder="مثلاً بازبین مستندات" required>
-<label for="provider">مدل اجرا</label><select id="provider"><option value="codex">Codex · حساب ChatGPT روی دستگاه</option><option value="ollama">Ollama · مدل محلی</option></select>
+<label for="provider">مدل اجرا</label><select id="provider"><option value="codex">Codex · حساب ChatGPT روی دستگاه</option><option value="ollama">Ollama · مدل محلی</option><option value="openrouter">OpenRouter · ارائه‌دهندهٔ ابری</option><option value="9router">9Router · روتر محلی</option></select>
 <div id="codexFields"><label for="agentCodexModel">مدل Codex این ایجنت</label>
 <select id="agentCodexModel" dir="ltr" aria-describedby="agentModelHint"></select><p class="subtle" id="agentModelHint" role="status"></p><label for="mode">دسترسی فضای کار</label><select id="mode"><option value="read">فقط خواندن</option><option value="write">خواندن و نوشتن</option></select><p class="subtle">شبکهٔ ابزارها و ارتقای دسترسی خاموش‌اند.</p>
 <label for="scopeKind">پوشهٔ مجاز</label><select id="scopeKind" aria-describedby="scopeHelp"><option value="managed">فضای کار اختصاصی این ایجنت</option><option value="external">فقط یک پوشهٔ موجود</option></select>
 <p class="subtle scope-guide" id="scopeHelp"></p>
 <div id="externalFields" hidden><label for="folderPath">مسیر کامل پوشه</label><input id="folderPath" type="text" dir="ltr" maxlength="1024" placeholder="C:\Users\Nima\Projects\my-app" autocomplete="off" spellcheck="false" aria-describedby="folderHelp"><p class="subtle" id="folderHelp">می‌توانی مسیر کامل را از نوار آدرس File Explorer کپی کنی. پوشهٔ اصلی سیستم را وارد نکن.</p>
 <button type="button" id="pickFolder" class="secondary" hidden>انتخاب پوشه از ویندوز</button><p class="subtle" id="pickerStatus" role="status" hidden></p></div></div>
-<div id="ollamaFields" hidden><label for="model">نام مدل محلی</label><input dir="ltr" id="model" list="models" maxlength="100" placeholder="نام مدل نصب‌شده"><datalist id="models"></datalist><p class="subtle">مدل محلی دسترسی به فایل، شبکه یا اجرای فرمان ندارد.</p></div>
+<div id="ollamaFields" hidden><label for="model">شناسهٔ مدل</label><input dir="ltr" id="model" list="models" maxlength="100" placeholder="نام مدل نصب‌شده"><datalist id="models"></datalist><p class="subtle" id="modelHelp">مدل دسترسی مستقیم به فایل یا اجرای فرمان ندارد.</p></div>
+<label for="repoGrant">مخزن قابل استفاده <span class="muted">اختیاری</span></label><select id="repoGrant"><option value="">بدون مخزن</option></select><p class="subtle">فقط فایلی که خودت انتخاب، پیش‌نمایش و ارسال می‌کنی به ایجنت می‌رسد؛ ایجنت به حساب یا کل مخزن دسترسی مستقیم ندارد.</p><label for="supervisorId">ایجنت ناظر <span class="muted">اختیاری</span></label>
+<select id="supervisorId"><option value="">بدون ناظر</option></select>
+<p class="subtle">با انتخاب ناظر، این ایجنت در فهرست زیرایجنت‌های او دیده می‌شود. اجرای خودکار فعال نمی‌شود.</p>
 <label for="instructions">نقش و دستور ثابت <span class="muted">اختیاری</span></label><textarea id="instructions" dir="auto" rows="4" maxlength="5000" placeholder="مثلاً کوتاه جواب بده و تغییر پیشنهادی را دلیل‌دار بنویس."></textarea>
 <div class="cardfoot"><button class="primary" type="submit">ذخیرهٔ ایجنت</button></div></form></dialog>
 <dialog id="fileDialog" aria-labelledby="fileTitle" aria-describedby="fileMeta">
@@ -69,5 +81,27 @@
 <p id="deleteText"></p><blockquote id="deleteSample" dir="auto" hidden></blockquote>
 <p class="alert" id="deleteError" role="alert" hidden></p>
 <div class="cardfoot"><button type="button" class="secondary" id="deleteCancel">انصراف</button><button type="button" class="danger" id="deleteConfirm">حذف دائمی</button></div>
+</dialog>
+<dialog id="connectionsDialog" aria-labelledby="connectionsTitle">
+<div class="cardhead"><h2 id="connectionsTitle">اتصال حساب یا مخزن</h2><button class="link" type="button" id="connectionsClose">بستن</button></div>
+<p class="subtle">یک گزینه را انتخاب کن. رمز حساب‌ها را در Agent Desk وارد نکن. کلیدها فقط تا وقتی برنامه باز است در حافظه می‌مانند.</p>
+<label for="connectionType">نوع اتصال</label><select id="connectionType"><option value="codex">Codex / ChatGPT</option><option value="openrouter">OpenRouter</option><option value="9router">9Router</option><option value="github">GitHub</option><option value="gitlab">GitLab.com</option></select>
+<p id="connectionHelp" class="scopeinfo"></p><a id="connectionDocs" target="_blank" rel="noopener noreferrer" hidden>باز کردن راهنمای رسمی</a>
+<form id="connectionForm">
+<div id="connectionRepo" hidden><label for="connectionSlug">نام مخزن (owner/repo)</label><input id="connectionSlug" dir="ltr" maxlength="160" placeholder="owner/repo" autocomplete="off"><label for="connectionRef">شاخه یا نسخه (اختیاری)</label><input id="connectionRef" maxlength="160" dir="ltr" placeholder="main" autocomplete="off"></div>
+<div id="connectionKeyBox" hidden><label for="connectionKey">کلید دسترسی</label><input id="connectionKey" dir="ltr" type="password" maxlength="1024" autocomplete="off" spellcheck="false"></div>
+<div class="cardfoot"><button class="primary" type="submit" id="connectionSubmit">ورود در مرورگر</button><button class="secondary" type="button" id="connectionDisconnect" hidden>قطع اتصال</button></div>
+</form>
+<p id="connectionStatus" role="status" class="scopeinfo"></p>
+</dialog>
+<dialog id="sourceDialog" aria-labelledby="sourceTitle">
+<div class="cardhead"><h2 id="sourceTitle">افزودن منبع به پیش‌نویس</h2><button class="link" type="button" id="sourceClose">بستن</button></div>
+<p id="sourceHelp" class="subtle">هیچ تسکی خودکار اجرا نمی‌شود.</p>
+<div id="handoffPick"><label for="handoffAnswer">پاسخ مبدأ</label><select id="handoffAnswer"></select></div>
+<div id="repoPick" hidden><label for="repoFilePath">مسیر فایل در مخزن</label><input id="repoFilePath" dir="ltr" maxlength="240" placeholder="README.md" autocomplete="off"><button type="button" class="secondary" id="loadRepoFile">پیش‌نمایش فایل</button></div>
+<pre id="sourcePreview" class="file-preview" dir="auto" tabindex="0"></pre>
+<p class="subtle">فقط با تأیید و ارسال پیام به مدل مقصد می‌رود.</p>
+<div class="cardfoot"><button class="primary" id="sourceAdd" type="button" disabled>افزودن به پیش‌نویس</button></div>
+<p id="sourceStatus" role="status" class="subtle"></p>
 </dialog>
 </body></html>
