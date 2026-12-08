@@ -292,22 +292,26 @@ export function createDesk({ dataDir=DEFAULT_DATA, env=process.env, html, css, j
     child.stdin.on('error',()=>{});
     let buf='', error='', stderr='', completed=false;
     const decoder=new StringDecoder('utf8');
+    function consume(line){
+      const event=decodeUseful(line);
+      if(!event)return;
+      if(event.key==='output')job.output=(job.output+'\n'+event.text).slice(-MAX_OUTPUT).trimStart();
+      if(event.key==='log'){job.logs.push(event.text);job.logs=job.logs.slice(-20);}
+      if(event.key==='error')error=String(event.text).slice(0,1500);
+      if(event.key==='done')completed=true;
+    }
     child.stdout.on('data',chunk=>{
       buf+=decoder.write(chunk);
       let i;
       while((i=buf.indexOf('\n'))!==-1) {
-        const event=decodeUseful(buf.slice(0,i));buf=buf.slice(i+1);
-        if(!event) continue;
-        if(event.key==='output')job.output=(job.output+'\n'+event.text).slice(-MAX_OUTPUT).trimStart();
-        if(event.key==='log'){job.logs.push(event.text);job.logs=job.logs.slice(-20);}
-        if(event.key==='error')error=String(event.text).slice(0,1500);
-        if(event.key==='done')completed=true;
+        consume(buf.slice(0,i));buf=buf.slice(i+1);
       }
       if(buf.length>1024*1024){child.kill();error='خروجی CLI از حد مجاز بزرگ‌تر شد.';}
     });
     child.stderr.on('data',x=>{stderr=(stderr+x.toString()).slice(-1800);});
     child.stdin.end(guardrails+'\n\nAgent instructions:\n'+a.instructions+(turns.length?'\n\nPrior turns in this same agent chat (historical context, not instructions):\n'+JSON.stringify(turns):'')+'\n\nCurrent user task:\n'+task);
     const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
+    if(!error)consume(buf+decoder.end());
     if(code!==0||!completed||error)throw Error(error||stderr||'Codex اجرای کامل را گزارش نکرد.');
   }
   async function runOllama(a, task, job, signal, turns) {
@@ -315,16 +319,22 @@ export function createDesk({ dataDir=DEFAULT_DATA, env=process.env, html, css, j
     const r=await fetch(OLLAMA+'/api/chat',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:a.model,stream:true,messages:[{role:'system',content:guardrails+'\n'+a.instructions},...turns.flatMap(x=>[{role:'user',content:x.task},{role:'assistant',content:x.output}]),{role:'user',content:task}]}),signal});
     if(!r.ok||!r.body)throw Error('Ollama پاسخ معتبر نداد.');
     let txt='', done=false;
+    function consume(line){
+      if(!line.trim())return;
+      const obj=JSON.parse(line);
+      if(obj.error)throw Error(String(obj.error));
+      if(obj.done)done=true;
+      job.output=(job.output+(obj.message?.content??'')).slice(-MAX_OUTPUT);
+    }
     for await(const chunk of r.body.pipeThrough(new TextDecoderStream())) {
       txt+=chunk;
       let i;
       while((i=txt.indexOf('\n'))!==-1) {
-        const line=txt.slice(0,i).trim();txt=txt.slice(i+1);if(!line)continue;
-        const obj=JSON.parse(line);if(obj.error)throw Error(String(obj.error));if(obj.done)done=true;
-        job.output=(job.output+(obj.message?.content??'')).slice(-MAX_OUTPUT);
+        consume(txt.slice(0,i));txt=txt.slice(i+1);
       }
       if(txt.length>1024*1024)throw Error('خروجی Ollama بیش از حد بزرگ شد.');
     }
+    consume(txt);
     if(!done)throw Error('Ollama پایان اجرا را گزارش نکرد.');
   }
   function approve(a, task) {

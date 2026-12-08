@@ -30,7 +30,8 @@ async function boot(t,{reject=false,persistDir,showModel=false,catalogMissing=fa
   }
   fs.readFileSync(0,'utf-8');
   if(a.some(x=>x.includes('"."="write"'))) fs.writeFileSync('report.md','# Synthetic report');
-  for(const x of [{type:'item.completed',item:{type:'agent_message',text:${showModel}?(a.includes('--model')?a[a.indexOf('--model')+1]:'CLI default'):'Synthetic adapter result'}},{type:'turn.completed'}]) console.log(JSON.stringify(x));
+  console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:${showModel}?(a.includes('--model')?a[a.indexOf('--model')+1]:'CLI default'):'Synthetic adapter result'}}));
+  process.stdout.write(JSON.stringify({type:'turn.completed'}));
   `,{mode:0o700});
   const handle=createDesk({dataDir:d,env:{...process.env,AGENT_DESK_CODEX_BIN:stub},html:'<meta name="desk-session" content="__SESSION__">',css:'',js:''});
   const s=handle.server;await new Promise(ok=>s.listen(0,'127.0.0.1',ok));
@@ -61,7 +62,7 @@ test('rejects cross-origin, wrong token, forged Host and stale/missing grant',as
   assert.equal((await x.run(a,{mode:'write'})).status,409);
   assert.equal((await x.req('/api/agents','POST',{name:'x',provider:'ollama',mode:'write',model:'local'})).status,400);
 });
-test('adapter integration: reads test JSONL and writes only the intended test output',async t=>{
+test('adapter integration: accepts a final JSONL record without a newline and writes the intended output',async t=>{
   const x=await boot(t), a=await x.agent('write'), u='/api/agents/'+a.id+'/files';
   assert.equal((await x.req(u,'POST',{name:'../notes.md',content:'no'})).status,400);
   assert.equal((await x.req(u,'POST',{name:'notes.md',content:'synthetic'})).status,201);
