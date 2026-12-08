@@ -35,3 +35,5 @@ button.filelabel{color:#d8cbff;cursor:pointer}button.filelabel:hover{text-decora
 .scope-guide{background:#1b2334;border:1px solid #414a63;border-radius:.65rem;padding:.65rem .75rem;margin:.5rem 0 0}
 #pickerStatus{margin:.4rem 0 0}
 #deleteSample{margin:0;padding:.6rem .8rem;border-inline-start:3px solid #645674;border-radius:.35rem;background:#111520;white-space:pre-wrap;overflow-wrap:anywhere;max-height:7rem;overflow:auto}
+
+.connect-actions{display:flex;flex-wrap:wrap;gap:.45rem;margin:.5rem 0}.connect-actions button{max-width:100%}#connectionDocs{display:inline-block;margin:.35rem 0;color:#b8c5ff}#connectionDocs[hidden]{display:none}#connectionStatus,#sourceStatus{overflow-wrap:anywhere}#repoPick button{margin-top:.4rem}#chatSources{margin:.5rem 0}

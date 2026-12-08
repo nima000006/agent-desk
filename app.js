@@ -1,3 +1,4 @@
+import { createChatTools } from './chat-tools.js';
 const $=id=>document.getElementById(id);
 const token=document.querySelector('meta[name=desk-session]').content;
 let current=null, state={agents:[],runs:[]}, editing=null, uiKey='', runKey='', probing=false, sending=false, filePending=null, addingFile=false, refreshPromise=null, deleteTarget=null, deleting=false, choosingNativeFolder=false;
@@ -15,7 +16,19 @@ const active=()=>state.agents.find(a=>a.id===current);
 const assignedFolder=a=>a?.folderPath??'';
 const effectiveCodexModel=a=>a?.provider==='codex'?(a.model||state.codexDefaultModel||''):'';
 const managed=a=>a?.provider==='codex'&&!assignedFolder(a);
-const providerName=a=>a.provider==='codex'?'Codex':'Ollama';
+const providerName=a=>({codex:'Codex',ollama:'Ollama',openrouter:'OpenRouter','9router':'9Router'})[a?.provider]??'مدل';
+const sourceDrafts=new Map();
+let connections={routers:{},repositories:[]}, routerModelLists={}, sourcePick=null, ollamaModels=[];
+const chatTools=createChatTools({mount:$('chatTools'),getChat:()=>({agent:active(),runs:state.runs})});
+$('chatTools').addEventListener('change',()=>$('approve').checked=false);
+function syncSources(){
+  chatTools.sync();
+  const a=active(), x=sourceDrafts.get(a?.id), labels=[x?.repo?.name,x?.handoff?.name].filter(Boolean);
+  $('selectedSources').textContent=labels.length?'منبع آمادهٔ ارسال: '+labels.join('، '):'';
+  $('selectedSources').hidden=$('clearSources').hidden=!labels.length;
+  $('openRepoFile').hidden=!a?.repositoryGrant;
+}
+$('clearSources').onclick=()=>{sourceDrafts.delete(current);$('approve').checked=false;syncSources();};
 const busyRun=()=>state.runs.find(j=>j.status==='running');
 const agentBusy=id=>state.runs.some(j=>j.agentId===id&&j.status==='running');
 function switchAgent(id) {
@@ -37,7 +50,7 @@ async function files(){
 }
 function approval(a) {
   const p=$('approvalText');
-  if(a.provider!=='codex'){p.textContent='پیام به مدل محلی فرستاده می‌شود و به فایل‌ها دسترسی ندارد.';return;}
+  if(a.provider!=='codex'){p.textContent=a.provider==='ollama'?'پیام و پیوست انتخابی به مدل محلی می‌روند.':'پیام و پیوست‌های انتخابی به '+providerName(a)+' و ارائه‌دهندهٔ مدل می‌روند. فقط محتوایی را بفرست که اجازهٔ اشتراک داری.';return;}
   const path=assignedFolder(a);
   p.textContent='ارسال با دسترسی «'+labels[a.mode]+'» ';
   if(path){const b=el('bdi',path);b.dir='ltr';p.append('فقط در ',b);}
@@ -48,6 +61,7 @@ function approval(a) {
 }
 function layout(){
   if(!active()&&state.agents.length){current=state.agents[0].id;$('task').value=drafts.get(current)??'';}
+  syncSources();
   const a=active(), next=JSON.stringify([current,state.agents,state.codexDefaultModel]);
   if(uiKey!==next){
     uiKey=next;$('count').textContent=digits.format(state.agents.length);
@@ -58,7 +72,7 @@ function layout(){
     }):[el('span','هنوز ایجنتی تعریف نکردی.','muted')]));
     $('workflows').hidden=!a;$('edit').hidden=!a;$('deleteAgent').hidden=!a;
     $('workTitle').textContent=a?'گفت‌وگو با '+a.name:'گفت‌وگو';
-    $('workDesc').textContent=a?(a.provider==='codex'?'این گفت‌وگو از طریق Codex اجرا می‌شود.':'پیام‌ها به مدل محلی Ollama فرستاده می‌شوند.'):'اول یک ایجنت بساز تا گفت‌وگو را شروع کنی.';
+    $('workDesc').textContent=a?(a.provider==='codex'?'این گفت‌وگو از طریق Codex اجرا می‌شود.':'پیام‌ها از طریق '+providerName(a)+' ارسال می‌شوند.'):'اول یک ایجنت بساز تا گفت‌وگو را شروع کنی.';
     if(a){
       $('providerTag').textContent=a.provider==='codex'?(effectiveCodexModel(a)||'Codex'):a.model;$('providerTag').dir='ltr';
       $('scopeTag').textContent=labels[a.mode];$('filesSection').hidden=!managed(a);
@@ -168,7 +182,11 @@ $('codexForm').addEventListener('submit',async e=>{
   finally{button.disabled=false;}
 });
 function fields(){
-  const c=$('provider').value==='codex', ext=c&&$('scopeKind').value==='external';
+  const p=$('provider').value;
+  const list=p==='ollama'?ollamaModels:(routerModelLists[p]??[]);
+  $('models').replaceChildren(...list.map(x=>new Option(x.label??x,x.id??x)));
+  $('modelHelp').textContent=p==='ollama'?'نام مدل نصب‌شده در Ollama.':'شناسهٔ مدل را از صفحهٔ اتصال یا فهرست مدل‌های ارائه‌دهنده بردار.';
+  const c=p==='codex', ext=c&&$('scopeKind').value==='external';
   $('codexFields').hidden=!c;$('ollamaFields').hidden=c;$('model').required=!c;
   $('externalFields').hidden=!ext;$('folderPath').required=ext;
   $('pickFolder').hidden=!(ext&&state.capabilities?.nativeFolderPicker);
@@ -181,7 +199,12 @@ function openEditor(a){
   $('agentName').value=a?.name??'';$('provider').value=a?.provider??'codex';$('mode').value=a?.mode==='write'?'write':'read';
   $('scopeKind').value=assignedFolder(a)?'external':'managed';$('folderPath').value=assignedFolder(a);
   $('pickerStatus').hidden=true;$('pickerStatus').textContent='';
-  $('model').value=a?.provider==='ollama'?a.model:'';
+  $('model').value=a&&a.provider!=='codex'?a.model:'';
+  const repoKey=x=>x?[x.provider,x.repository,x.commit].join(':'):'';
+  const grant=repoKey(a?.repositoryGrant);
+  $('repoGrant').replaceChildren(new Option('بدون مخزن',''),...connections.repositories.map(x=>new Option(x.repository+' · '+x.provider,repoKey(x))));
+  if(grant&&![...$('repoGrant').options].some(o=>o.value===grant))$('repoGrant').add(new Option(a.repositoryGrant.repository+' · اتصال مجدد لازم است',grant));
+  $('repoGrant').value=grant;
   modelOptions('agentCodexModel','agentModelHint',a?.provider==='codex'?a.model:'');
   if($('provider').value==='codex')void loadCodexChoices();$('instructions').value=a?.instructions??'';$('formError').hidden=true;fields();$('agentDialog').showModal();$('agentName').focus();
 }
@@ -257,7 +280,7 @@ $('agentform').addEventListener('submit',async e=>{
   const folderPath=choosingFolder?$('folderPath').value.trim():'';
   try{
     if(choosingFolder&&!folderPath)throw Error('مسیر کامل پوشه را وارد کن.');
-    const a=await api(editing?'/api/agents/'+editing:'/api/agents',editing?'PUT':'POST',{name:$('agentName').value,provider:p,mode:p==='codex'?$('mode').value:'none',model:p==='codex'?$('agentCodexModel').value:$('model').value,instructions:$('instructions').value,folderPath});
+    const a=await api(editing?'/api/agents/'+editing:'/api/agents',editing?'PUT':'POST',{name:$('agentName').value,provider:p,mode:p==='codex'?$('mode').value:'none',model:p==='codex'?$('agentCodexModel').value:$('model').value,instructions:$('instructions').value,folderPath,repositoryKey:$('repoGrant').value});
     if(current!==a.id){if(current)drafts.set(current,$('task').value);current=a.id;$('task').value=drafts.get(current)??'';}
     // A prior poll must not replace the newly saved agent with its old scope.
     if(refreshPromise)await refreshPromise;
@@ -269,9 +292,11 @@ $('agentform').addEventListener('submit',async e=>{
 $('task').addEventListener('input',()=>{if(current)drafts.set(current,$('task').value);$('approve').checked=false;});
 $('runform').addEventListener('submit',async e=>{
   e.preventDefault();const a=active(), task=$('task').value;if(!a||sending||busyRun())return;
+  const attachment=chatTools.attachmentFor(a.id), sources=sourceDrafts.get(a.id);
   sending=true;$('run').disabled=true;
   try{
-    await api('/api/runs','POST',{agentId:a.id,task,mode:a.mode,provider:a.provider,scopeVersion:a.scopeVersion,codexModel:effectiveCodexModel(a),approved:$('approve').checked});
+    await api('/api/runs','POST',{agentId:a.id,task,mode:a.mode,provider:a.provider,scopeVersion:a.scopeVersion,codexModel:effectiveCodexModel(a),approved:$('approve').checked,attachment,repositorySelection:sources?.repo?.id,handoffId:sources?.handoff?.id});
+    chatTools.clearAttachment(a.id,attachment);if(sourceDrafts.get(a.id)===sources)sourceDrafts.delete(a.id);
     if(drafts.get(a.id)===task)drafts.delete(a.id);
     if(current===a.id&&$('task').value===task){$('task').value='';$('approve').checked=false;}
     say('');
@@ -309,7 +334,85 @@ $('fileConfirm').addEventListener('click',async()=>{
   }catch(e){fail(e.message);}finally{addingFile=false;$('fileConfirm').disabled=false;$('fileCancel').disabled=false;}
 });
 $('probe').addEventListener('click',async()=>{if(probing)return;probing=true;$('probe').disabled=true;
-  try{const r=await api('/api/providers');$('codexStatus').textContent=r.codex.ready?'ورود شناسایی شد':'در دسترس نیست';$('codexStatus').className=r.codex.ready?'ok':'';$('ollamaStatus').textContent=r.ollama.ready?digits.format(r.ollama.models.length)+' مدل':'در دسترس نیست';$('ollamaStatus').className=r.ollama.ready?'ok':'';$('models').replaceChildren(...r.ollama.models.map(s=>{const o=el('option');o.value=s;return o;}));say(r.codex.detail);}
+  try{const r=await api('/api/providers');$('codexStatus').textContent=r.codex.ready?'ورود شناسایی شد':'در دسترس نیست';$('codexStatus').className=r.codex.ready?'ok':'';$('ollamaStatus').textContent=r.ollama.ready?digits.format(r.ollama.models.length)+' مدل':'در دسترس نیست';$('ollamaStatus').className=r.ollama.ready?'ok':'';ollamaModels=r.ollama.models;fields();say(r.codex.detail);}
   catch(e){say(e.message);}finally{probing=false;$('probe').disabled=false;}
 });
-void refresh();setInterval(()=>{if(!document.hidden&&!$('agentDialog').open&&!$('codexDialog').open)void refresh();},1200);
+const connectionGuide={
+  codex:['در مرورگر با حساب ChatGPT وارد شو. رمز و توکن را خود Codex مدیریت می‌کند. نصب CLI لازم است.','https://learn.chatgpt.com/docs/cli/reference'],
+  openrouter:['در OpenRouter یک API key معمولی با سقف هزینه بساز. ورود وب‌سایت جای کلید API را نمی‌گیرد.','https://openrouter.ai/settings/keys'],
+  '9router':['ابتدا 9Router را روی همین دستگاه در پورت 20128 اجرا کن. فقط اگر داشبورد کلید می‌خواهد، کلید را وارد کن.','http://127.0.0.1:20128/dashboard'],
+  github:['مخزن عمومی کلید نمی‌خواهد. برای مخزن خصوصی Fine-grained token فقط برای همان مخزن، با Contents: Read-only بساز.','https://github.com/settings/personal-access-tokens/new'],
+  gitlab:['مخزن عمومی کلید نمی‌خواهد. برای مخزن خصوصی یک Fine-grained token فقط برای همان پروژه با Project، Commit و Repository روی Read بساز.','https://docs.gitlab.com/auth/tokens/fine_grained_access_tokens/']
+};
+const repoTypes=new Set(['github','gitlab']);
+async function readConnections(){connections=await api('/api/connections');}
+function showConnection(){
+  const id=$('connectionType').value,isRepo=repoTypes.has(id), status=connections.routers[id], repo=connections.repositories.find(x=>x.provider===id);
+  $('connectionHelp').textContent=connectionGuide[id][0];$('connectionDocs').href=connectionGuide[id][1];$('connectionDocs').hidden=false;
+  $('connectionRepo').hidden=!isRepo;$('connectionKeyBox').hidden=id==='codex';$('connectionSlug').required=isRepo;$('connectionKey').required=id==='openrouter';
+  $('connectionDisconnect').hidden=!(status?.connected||repo);
+  $('connectionSubmit').textContent=id==='codex'?'ورود در مرورگر':isRepo?'اتصال فقط‌خواندنی':'اتصال و بررسی مدل‌ها';
+  $('connectionStatus').textContent=repo?repo.repository+' · '+repo.ref:status?.verified?'اتصال تأیید شده است.':connections.loginPending&&id==='codex'?'ورود را در مرورگر کامل کن.':'';
+}
+$('connectionsOpen').onclick=async()=>{try{await readConnections();showConnection();$('connectionsDialog').showModal();}catch(e){say(e.message);}};
+$('connectionsClose').onclick=()=>$('connectionsDialog').close();
+$('connectionsDialog').addEventListener('close',()=>$('connectionKey').value='');
+$('connectionType').onchange=()=>{$('connectionKey').value='';$('connectionSlug').value='';$('connectionRef').value='';showConnection();};
+$('connectionForm').addEventListener('submit',async e=>{
+  e.preventDefault();const id=$('connectionType').value, key=$('connectionKey').value, btn=$('connectionSubmit');btn.disabled=true;
+  $('connectionStatus').textContent='در حال بررسی…';
+  try{
+    if(id==='codex'){
+      const d=await api('/api/connections/codex-login','POST',{});
+      $('connectionStatus').textContent=d.already?'ورود قبلاً تأیید شده.':'در مرورگر ورود را کامل کن، سپس «بررسی اتصال» را بزن.';
+      return;
+    }
+    const r=repoTypes.has(id)?await api('/api/connections/repository','POST',{provider:id,repository:$('connectionSlug').value,ref:$('connectionRef').value,token:key}):await api('/api/connections/'+id,'POST',{apiKey:key});
+    if(r.models)routerModelLists[id]=r.models;
+    await readConnections();showConnection();
+    if(r.models?.length)$('connectionStatus').textContent='اتصال تأیید شد. مدل پیشنهادی برای کپی: '+(r.models[0].id??'');
+  }catch(err){$('connectionStatus').textContent=err.message;}finally{$('connectionKey').value='';btn.disabled=false;}
+});
+$('connectionDisconnect').onclick=async()=>{
+  const id=$('connectionType').value;try{
+    if(repoTypes.has(id))await api('/api/connections/repository','DELETE',{provider:id});
+    else{await api('/api/connections/'+id,'DELETE');delete routerModelLists[id];}
+    await readConnections();showConnection();$('connectionStatus').textContent='اتصال قطع شد.';
+  }catch(e){$('connectionStatus').textContent=e.message;}
+};
+function openSource(kind){
+  const a=active();if(!a)return;
+  sourcePick={agentId:a.id,scope:a.scopeVersion,kind,candidate:null};$('sourcePreview').textContent='';$('sourceStatus').textContent='';$('sourceAdd').disabled=true;
+  $('handoffPick').hidden=kind!=='handoff';$('repoPick').hidden=kind!=='repo';$('repoFilePath').value='';
+  if(kind==='handoff'){
+    const options=state.runs.filter(x=>x.agentId!==a.id&&x.status==='done'&&!x.deletedAnswer&&x.output);
+    $('handoffAnswer').replaceChildren(new Option('یک پاسخ انتخاب کن',''),...options.map(x=>new Option(x.agentName+' · '+x.output.slice(0,40),x.id)));
+    if(!options.length)$('sourceStatus').textContent='هنوز پاسخ آماده‌ای از ایجنت دیگر وجود ندارد.';
+  }
+  $('sourceDialog').showModal();
+}
+$('openHandoff').onclick=()=>openSource('handoff');$('openRepoFile').onclick=()=>openSource('repo');
+$('sourceClose').onclick=()=>$('sourceDialog').close();
+$('sourceDialog').addEventListener('close',()=>{sourcePick=null;$('sourcePreview').textContent='';});
+$('handoffAnswer').onchange=()=>{
+  const id=$('handoffAnswer').value,r=state.runs.find(x=>x.id===id);
+  if(!sourcePick)return;
+  sourcePick.candidate=r?{id:r.id,name:r.agentName}:null;
+  $('sourcePreview').textContent=r?r.output.slice(0,3000):'';$('sourceAdd').disabled=!r;
+};
+$('repoFilePath').oninput=()=>{if(sourcePick)sourcePick.candidate=null;$('sourceAdd').disabled=true;$('sourcePreview').textContent='';};
+$('loadRepoFile').onclick=async()=>{
+  const pick=sourcePick,path=$('repoFilePath').value;if(!pick||!path.trim())return;
+  $('loadRepoFile').disabled=true;
+  try{
+    const r=await api('/api/repository-preview','POST',{agentId:pick.agentId,scopeVersion:pick.scope,path});
+    if(sourcePick!==pick||$('repoFilePath').value!==path)return;
+    $('sourcePreview').textContent=r.text;pick.candidate={id:r.id,name:r.name};$('sourceAdd').disabled=false;$('sourceStatus').textContent='';
+  }catch(e){if(sourcePick===pick)$('sourceStatus').textContent=e.message;}finally{$('loadRepoFile').disabled=false;}
+};
+$('sourceAdd').onclick=()=>{
+  const p=sourcePick;if(!p?.candidate||current!==p.agentId||active()?.scopeVersion!==p.scope)return;
+  sourceDrafts.set(current,{...sourceDrafts.get(current),[p.kind]:p.candidate});$('approve').checked=false;syncSources();$('sourceDialog').close();
+};
+void readConnections().catch(()=>{});
+void refresh();setInterval(()=>{if(!document.hidden&&!$('agentDialog').open&&!$('codexDialog').open&&!$('connectionsDialog').open&&!$('sourceDialog').open)void refresh();},1200);
