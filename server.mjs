@@ -118,13 +118,24 @@ function windowsSandboxArgs(platform) {
 export function sandboxCliArgs(mode,dir,check,platform=process.platform,onlyDirectory='') {
   return [...windowsSandboxArgs(platform),'sandbox','-C',dir,...permissions(mode,onlyDirectory),'--include-managed-config','-P','agent-desk','--',...check];
 }
-export function codexArgs(mode, dir, platform=process.platform, onlyDirectory='', model='') {
+function windowsShellEnvArgs(platform, env) {
+  if(platform!=='win32')return [];
+  const values=new Map(Object.entries(env).map(([key,value])=>[key.toUpperCase(),value]));
+  // MXC needs these Windows paths even when shell inheritance is disabled.
+  return ['SYSTEMROOT','LOCALAPPDATA'].flatMap(key=>{
+    const value=values.get(key);
+    return typeof value==='string'&&value.trim()
+      ? ['-c','shell_environment_policy.set.'+key+'='+JSON.stringify(value)]
+      : [];
+  });
+}
+export function codexArgs(mode, dir, platform=process.platform, onlyDirectory='', model='', env=process.env) {
   model=codexModel(model);
   return [...windowsSandboxArgs(platform),'exec' ,'--json','--ephemeral','--ignore-user-config','--ignore-rules','--skip-git-repo-check',
     '-c','approval_policy="never"','-c','web_search="disabled"','-c','project_doc_max_bytes=0',
     '-c','default_permissions="agent-desk"',...permissions(mode,onlyDirectory),
     ...(onlyDirectory?['-c','projects={'+JSON.stringify(onlyDirectory)+'={trust_level="untrusted"}}']:[]),
-    '-c','shell_environment_policy.inherit="none"',...(model?['--model',model]:[]),...(dir?['-C',dir]:[]),'-'];
+    '-c','shell_environment_policy.inherit="none"',...windowsShellEnvArgs(platform,env),...(model?['--model',model]:[]),...(dir?['-C',dir]:[]),'-'];
 }
 const probeLabels={
   INSIDE_READ:'فایل آزمایشی داخل پوشه خوانده نشد.',
@@ -276,7 +287,7 @@ export function createDesk({ dataDir=DEFAULT_DATA, env=process.env, html, css, j
       await confirmScopedRead(c,env,dir,base,ctx.abort.signal);
     }else await confirmSandbox(c,env,dir,base,a.mode,ctx.abort.signal,a.folderPath);
     if(ctx.abort.signal.aborted)throw Error('متوقف شد.');
-    const child=spawn(c.bin,[...c.prefix,...codexArgs(a.mode,dir,process.platform,a.folderPath,job.model)],{cwd:dir,env:childEnv(env),stdio:['pipe','pipe','pipe'],windowsHide:true});
+    const child=spawn(c.bin,[...c.prefix,...codexArgs(a.mode,dir,process.platform,a.folderPath,job.model,env)],{cwd:dir,env:childEnv(env),stdio:['pipe','pipe','pipe'],windowsHide:true});
     ctx.child=child;
     child.stdin.on('error',()=>{});
     let buf='', error='', stderr='', completed=false;

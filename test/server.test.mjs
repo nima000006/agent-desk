@@ -159,3 +159,21 @@ test('model override preserves Windows MXC and the existing permission flags',()
   assert.deepEqual([...desired.slice(0,at),...desired.slice(at+2)],base);
   assert.throws(()=>codexArgs('read','C:\\Test workspace','win32','','--sandbox'));
 });
+
+test('Windows Codex shells receive only the two required MXC environment values', () => {
+  const root=String.raw`C:\Windows`;
+  const local=String.raw`C:\Users\Test User\AppData\Local`;
+  const env={SystemRoot:root,LocalAppData:local,PATH:'unrelated',OPENAI_API_KEY:'synthetic-secret'};
+  const flags=codexArgs('read','C:\\Test workspace','win32','','',env);
+  assert.ok(flags.includes('windows.sandbox=mxc'));
+  assert.ok(flags.includes('shell_environment_policy.inherit="none"'));
+  assert.deepEqual(flags.filter(arg=>arg.startsWith('shell_environment_policy.set.')),[
+    'shell_environment_policy.set.SYSTEMROOT='+JSON.stringify(root),
+    'shell_environment_policy.set.LOCALAPPDATA='+JSON.stringify(local),
+  ]);
+  assert.equal(flags.some(arg=>arg.includes('synthetic-secret')||arg.includes('unrelated')),false);
+  assert.equal(codexArgs('read','/tmp/workspace','linux','','',env)
+    .some(arg=>arg.startsWith('shell_environment_policy.set.')),false);
+  assert.equal(codexArgs('read','C:\\Test workspace','win32','','',{SYSTEMROOT:''})
+    .some(arg=>arg.startsWith('shell_environment_policy.set.')),false);
+});
